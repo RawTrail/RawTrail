@@ -2,6 +2,17 @@
 
 Notable changes to RawTrail (formerly Fleet EDR), newest first. This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (pre-1.0).
 
+## [Unreleased]
+
+### Changed
+
+- **The prompt search says how long ago each prompt was typed and which session it is in,** with the exact time and the full session id on hover.
+- **A session's token total no longer counts cache reads,** which re-read the whole context on every reply and made a long session's total read as wrong. The session header and the sessions list name them apart, and `tokens` on `GET /api/agent-sessions` now excludes them, with `cache_read_tokens` alongside. A session whose transcript started before the agent was installed says when activity recording began.
+
+### Fixed
+
+- **A Mac running iTerm2 no longer raises a Space After Filename monitor record every couple of seconds.** An empty last argument no longer reads as a trailing space in a command line. On one laptop install the records reached 300,000 a week.
+
 ## [0.9.0] (2026-11-16)
 
 See what your AI coding agent is actually doing. Each Claude Code session gets a Summary, a Timeline grouped by prompt, its tokens and permission modes, and an alert when it reads your credentials, which protect mode can refuse. A one-command install runs it all on your own Mac.

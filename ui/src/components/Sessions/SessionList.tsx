@@ -10,14 +10,11 @@ import { SearchResultsFrame } from "../Search/SearchResultsFrame";
 import { formatNs } from "../Search/format";
 import { useHostNames } from "../useHostNames";
 import { formatElapsedNs, formatRelativeNs } from "../../time";
-import { sessionPath } from "./sessionPath";
+import { sessionPath, shortSessionId } from "./sessionPath";
 import { PromptSearch } from "./PromptSearch";
 import { PermissionAction, useCan } from "../../permissions-core";
 import { formatTokens } from "./sessionUsage";
 import { useProfile } from "../../profile-core";
-
-// SESSION_ID_PREFIX is how much of a session id the table shows; the full id is the cell's title.
-const SESSION_ID_PREFIX = 8;
 
 // LIST_KEY names the list's one result set for useCursorList, which reloads when its key changes.
 const LIST_KEY = "all";
@@ -100,10 +97,8 @@ export function SessionList() {
                   {s.process_count_capped ? "+" : ""}
                 </td>
                 <td>{s.alert_count.toLocaleString()}</td>
-                <td title={s.tokens === undefined ? undefined : `${s.tokens.toLocaleString()} tokens`}>
-                  {s.tokens === undefined ? "" : formatTokens(s.tokens)}
-                </td>
-                <td className="search-page__mono search-page__nowrap" title={s.agent_session_id}>{s.agent_session_id.slice(0, SESSION_ID_PREFIX)}</td>
+                <td title={tokensTitle(s)}>{s.tokens === undefined ? "" : formatTokens(s.tokens)}</td>
+                <td className="search-page__mono search-page__nowrap" title={s.agent_session_id}>{shortSessionId(s.agent_session_id)}</td>
               </tr>
             ))}
           </tbody>
@@ -111,6 +106,15 @@ export function SessionList() {
       </SearchResultsFrame>
     </div>
   );
+}
+
+// tokensTitle gives a session's exact tokens and, apart, its cache reads (issue #1578): each reply re-reads the whole cached context,
+// so they are left out of the figure shown and named on hover instead.
+function tokensTitle(s: AgentSessionSummary): string | undefined {
+  if (s.tokens === undefined) return undefined;
+  const tokens = `${s.tokens.toLocaleString()} tokens`;
+  if (!s.cache_read_tokens) return tokens;
+  return `${tokens}, plus ${s.cache_read_tokens.toLocaleString()} cache reads: the context re-read on each reply`;
 }
 
 // sessionHref opens the session's own view.

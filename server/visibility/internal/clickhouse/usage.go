@@ -50,11 +50,11 @@ func (s *Store) AgentUsageTotals(ctx context.Context, filter api.AgentToolCallFi
 	return FoldUsage(groups), nil
 }
 
-// AgentSessionTokens totals each listed session's tokens with one read over the listed hosts (issue #1427). A session's messages are
-// counted as AgentUsageTotals counts them: from its owner's transcripts, once each by id, at the first recording, leaving out the
-// copies a session they name holds, which here may be any session on the same host.
-func (s *Store) AgentSessionTokens(ctx context.Context, sessions []api.AgentSessionRef) (map[api.AgentSessionRef]int64, error) {
-	out := map[api.AgentSessionRef]int64{}
+// AgentSessionTokens totals each listed session's tokens with one read over the listed hosts (issue #1427), its cache reads apart
+// (issue #1578). A session's messages are counted as AgentUsageTotals counts them: from its owner's transcripts, once each by id, at
+// the first recording, leaving out the copies a session they name holds, which here may be any session on the same host.
+func (s *Store) AgentSessionTokens(ctx context.Context, sessions []api.AgentSessionRef) (map[api.AgentSessionRef]api.SessionTokens, error) {
+	out := map[api.AgentSessionRef]api.SessionTokens{}
 	if len(sessions) == 0 {
 		return out, nil
 	}
@@ -77,11 +77,11 @@ func (s *Store) AgentSessionTokens(ctx context.Context, sessions []api.AgentSess
 	held := `SELECT host_id, ` + callSession + `, ` + usageMessageID + `, ` + callUID + ` FROM ` + usage + ` AND (host_id, ` + callSession +
 		`) IN (SELECT host_id, arrayJoin([` + callOrigin + `, ` + callForked + `]) FROM ` + usage + ` AND ` + pairsIn + `)`
 	query := `
-		SELECT host_id, session, uid, sum(tokens) FROM (
+		SELECT host_id, session, uid, sum(tokens), sum(cache_read) FROM (
 			SELECT host_id, ` + callSession + ` AS session, ` + usageMessageID + ` AS id, ` + callUID + ` AS uid,
 				argMin(JSONExtractInt(payload, 'input_tokens') + JSONExtractInt(payload, 'output_tokens') +
-					JSONExtractInt(payload, 'cache_creation_input_tokens') + JSONExtractInt(payload, 'cache_read_input_tokens'),
-					(timestamp_ns, event_id)) AS tokens
+					JSONExtractInt(payload, 'cache_creation_input_tokens'), (timestamp_ns, event_id)) AS tokens,
+				argMin(JSONExtractInt(payload, 'cache_read_input_tokens'), (timestamp_ns, event_id)) AS cache_read
 			FROM ` + usage + ` AND ` + pairsIn + `
 				AND NOT ((` + callOrigin + ` != '' AND (host_id, ` + callOrigin + `, ` + usageMessageID + `, ` + callUID + `) IN (` + held + `))
 					OR (` + callForked + ` != '' AND (host_id, ` + callForked + `, ` + usageMessageID + `, ` + callUID + `) IN (` + held + `)))
@@ -102,8 +102,8 @@ func (s *Store) AgentSessionTokens(ctx context.Context, sessions []api.AgentSess
 	defer rows.Close()
 	for rows.Next() {
 		var ref api.AgentSessionRef
-		var tokens int64
-		if err := rows.Scan(&ref.HostID, &ref.SessionID, &ref.OwnerUID, &tokens); err != nil {
+		var tokens api.SessionTokens
+		if err := rows.Scan(&ref.HostID, &ref.SessionID, &ref.OwnerUID, &tokens.Tokens, &tokens.CacheRead); err != nil {
 			return nil, fmt.Errorf("scan agent session tokens: %w", err)
 		}
 		out[ref] = tokens

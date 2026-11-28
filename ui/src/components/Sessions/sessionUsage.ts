@@ -32,12 +32,17 @@ export interface ModeLine {
 
 export interface UsageLine {
   models: string[];
-  // total is every token the session's messages read or wrote; input and cache are its input tokens apart from and through the
-  // prompt cache, and output its output tokens, thinking included.
+  // total is the session's own work: its input tokens, the tokens it wrote to the prompt cache, and its output tokens, thinking
+  // included. cacheRead is apart (issue #1578): each message re-reads the whole cached context so far, so counted in, cache reads were
+  // 99% of a long session's total and made it read as wrong.
   total: number;
   input: number;
-  cache: number;
+  cacheWrite: number;
   output: number;
+  cacheRead: number;
+  // startNs is when the session's transcript records its first message, which can be long before its first process was seen: the
+  // agent reads a transcript from its start, while processes are recorded only from the agent's install.
+  startNs: number;
   modes: ModeLine[];
 }
 
@@ -45,19 +50,23 @@ export interface UsageLine {
 export function usageLine(usage: AgentUsageTotals | undefined): UsageLine | null {
   if (!usage || usage.models.length === 0) return null;
   let input = 0;
-  let cache = 0;
+  let cacheWrite = 0;
+  let cacheRead = 0;
   let output = 0;
   for (const m of usage.models) {
     input += m.input_tokens;
-    cache += m.cache_creation_input_tokens + m.cache_read_input_tokens;
+    cacheWrite += m.cache_creation_input_tokens;
+    cacheRead += m.cache_read_input_tokens;
     output += m.output_tokens;
   }
   return {
     models: usage.models.map((m) => m.model),
-    total: input + cache + output,
+    total: input + cacheWrite + output,
     input,
-    cache,
+    cacheWrite,
     output,
+    cacheRead,
+    startNs: Math.min(...usage.modes.map((m) => m.first_ns)),
     modes: usage.modes.map((m) => ({
       mode: m.mode,
       label: m.mode === "" ? "Mode not recorded" : (MODE_LABELS.get(m.mode) ?? m.mode),

@@ -590,19 +590,24 @@ type recordedUsage struct {
 }
 
 // AgentSessionTokens sums each session's AgentUsageTotals, the agreement the ClickHouse store's single read keeps.
-func (m *MemArchive) AgentSessionTokens(ctx context.Context, sessions []api.AgentSessionRef) (map[api.AgentSessionRef]int64, error) {
-	out := map[api.AgentSessionRef]int64{}
+func (m *MemArchive) AgentSessionTokens(
+	ctx context.Context, sessions []api.AgentSessionRef,
+) (map[api.AgentSessionRef]api.SessionTokens, error) {
+	out := map[api.AgentSessionRef]api.SessionTokens{}
 	for _, r := range sessions {
 		totals, err := m.AgentUsageTotals(ctx, api.AgentToolCallFilter{HostID: r.HostID, SessionID: r.SessionID}, r.OwnerUID)
 		if err != nil {
 			return nil, err
 		}
-		for _, u := range totals.Models {
-			out[r] += u.Input + u.Output + u.CacheCreation + u.CacheRead
-		}
 		if len(totals.Models) == 0 {
-			delete(out, r)
+			continue
 		}
+		var t api.SessionTokens
+		for _, u := range totals.Models {
+			t.Tokens += u.Input + u.Output + u.CacheCreation
+			t.CacheRead += u.CacheRead
+		}
+		out[r] = t
 	}
 	return out, nil
 }
