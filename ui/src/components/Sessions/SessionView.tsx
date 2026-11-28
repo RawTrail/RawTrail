@@ -23,7 +23,7 @@ import { formatNs, executableName, plural } from "../Search/format";
 import { findNodeByDbId } from "../ProcessTree.helpers";
 import { applyLaunchLinks } from "../launchLinks";
 import { useHostNames } from "../useHostNames";
-import { NANOSECONDS_PER_MILLISECOND } from "../../constants";
+import { MILLISECONDS_PER_MINUTE, NANOSECONDS_PER_MILLISECOND } from "../../constants";
 import {
   shapeCommand,
   containsHit,
@@ -447,6 +447,7 @@ export function SessionView() {
   const firstNs = record?.first_seen_ns ?? summary.firstNs;
   const lastNs = Math.max(record?.last_seen_ns ?? 0, summary.lastNs ?? 0) || undefined;
   const project = record?.cwd ?? summary.project;
+  const usage = usageLine(current?.totals?.usage);
   const subtitle = (
     <span className="session-view__facts">
       {project && <span className="session-view__mono">{project}</span>}
@@ -458,7 +459,8 @@ export function SessionView() {
       )}
       {record?.agent_pid !== undefined && <span>agent pid {record.agent_pid}</span>}
       <span className="session-view__mono" title={sessionId}>Session {sessionId}</span>
-      <SessionUsage usage={usageLine(current?.totals?.usage)} />
+      <SessionUsage usage={usage} />
+      <RecordedSince usage={usage} firstNs={firstNs} />
     </span>
   );
 
@@ -607,17 +609,35 @@ export function SessionView() {
 function SessionUsage({ usage }: { readonly usage: UsageLine | null }) {
   if (!usage) return null;
   // The split is written out, not left to a tooltip a keyboard or a touch screen cannot open.
-  const split = `${formatTokens(usage.input)} in, ${formatTokens(usage.cache)} cache, ${formatTokens(usage.output)} out`;
+  const split = `${formatTokens(usage.input)} in, ${formatTokens(usage.cacheWrite)} cache write, ${formatTokens(usage.output)} out`;
   return (
     <span className="session-view__usage">
       <span>{usage.models.join(", ")}</span>
       <span>{`${formatTokens(usage.total)} tokens (${split})`}</span>
+      {usage.cacheRead > 0 && <span>{`${formatTokens(usage.cacheRead)} cache reads, the context re-read on each reply`}</span>}
       {usage.modes.map((m) => (
         <span key={m.mode} className="session-view__mode">
           <Badge variant={m.mode === BYPASS_MODE ? "high" : "neutral"}>{m.label}</Badge>
           {`${plural(m.messages, "reply", "replies")} in ${formatSpan(m.spanNs)}`}
         </span>
       ))}
+    </span>
+  );
+}
+
+// RECORDED_SINCE_GAP_NS is how far a session's transcript can start before its first process without a note: a person's first prompt
+// comes a little before the first command it leads to.
+const RECORDED_SINCE_GAP_MINUTES = 10;
+const RECORDED_SINCE_GAP_NS = RECORDED_SINCE_GAP_MINUTES * MILLISECONDS_PER_MINUTE * NANOSECONDS_PER_MILLISECOND;
+
+// RecordedSince says when recording began, for a session whose transcript starts well before its first process (issue #1578). The
+// agent reads a transcript from its start, but processes, files and network are recorded only from when the agent was installed, so
+// a session already running then shows days of prompts and usage beside hours of activity.
+function RecordedSince({ usage, firstNs }: { readonly usage: UsageLine | null; readonly firstNs: number | undefined }) {
+  if (!usage || firstNs === undefined || firstNs - usage.startNs <= RECORDED_SINCE_GAP_NS) return null;
+  return (
+    <span className="session-view__recorded">
+      {`Activity recorded since ${formatNs(firstNs)}; prompts and usage since ${formatNs(usage.startNs)}`}
     </span>
   );
 }

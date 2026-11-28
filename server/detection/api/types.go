@@ -216,9 +216,12 @@ type AgentSessionSummary struct {
 	// Bypass says the session ran in the bypassPermissions mode, or was forked from one that did, whose copied lines carry the mode.
 	// Read by ListAgentSessions only.
 	Bypass bool `db:"bypass" json:"bypass"`
-	// Tokens is the input, cache and output tokens the session's messages used, counted as its summary counts them (issue #1427).
-	// Read by ListAgentSessions only, and nil when the event archive could not be read or the session sent no usage.
-	Tokens *int64 `db:"-" json:"tokens,omitempty"`
+	// Tokens is the input, cache-write and output tokens the session's messages used, counted as its summary counts them (issue
+	// #1427), and CacheReadTokens its cache reads apart (issue #1578): each message re-reads the whole cached context, so counted in,
+	// they swamp the total. Read by ListAgentSessions only, and both nil when the event archive could not be read or the session sent
+	// no usage.
+	Tokens          *int64 `db:"-" json:"tokens,omitempty"`
+	CacheReadTokens *int64 `db:"-" json:"cache_read_tokens,omitempty"`
 	// OwnerUID is the uid of the session's earliest retained process, the user who ran it, which the kernel stamped and a transcript
 	// cannot restate. Read by GetAgentSession only, and nil when no process of the session is retained (issue #1347).
 	OwnerUID *int64 `db:"owner_uid" json:"-"`

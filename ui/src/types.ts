@@ -186,8 +186,11 @@ export interface AgentSessionSummary {
   alert_count: number;
   // bypass says the session ran with permissions bypassed, or was forked from one that did, whose copied lines carry the mode.
   bypass: boolean;
-  // tokens is the input, cache and output tokens the session's messages used, as its header totals them; absent when the session sent
-  // no usage or the server could not read it.
+  // cache_read_tokens is the session's cache reads, apart from tokens because each message re-reads the whole cached context (issue
+  // #1578); absent with tokens.
+  cache_read_tokens?: number;
+  // tokens is the input, cache-write and output tokens the session's messages used, as its header totals them; absent when the
+  // session sent no usage or the server could not read it.
   tokens?: number;
 }
 

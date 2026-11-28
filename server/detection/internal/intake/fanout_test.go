@@ -91,7 +91,7 @@ func (f *fakeEventArchive) AgentUsageTotals(context.Context, visibilityapi.Agent
 
 func (f *fakeEventArchive) AgentSessionTokens(
 	context.Context, []visibilityapi.AgentSessionRef,
-) (map[visibilityapi.AgentSessionRef]int64, error) {
+) (map[visibilityapi.AgentSessionRef]visibilityapi.SessionTokens, error) {
 	return nil, nil
 }
 

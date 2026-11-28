@@ -51,7 +51,8 @@ func TestEventArchive_UsageCountsOnlyFromTheOwner(t *testing.T) {
 	owner := visibilityapi.AgentSessionRef{HostID: "h1", SessionID: "own", OwnerUID: 501}
 	tokens, err := arch.AgentSessionTokens(ctx, []visibilityapi.AgentSessionRef{owner})
 	require.NoError(t, err)
-	assert.Equal(t, map[visibilityapi.AgentSessionRef]int64{owner: 163}, tokens, "3 + 50 + 10 + 100, the planted line left out")
+	assert.Equal(t, map[visibilityapi.AgentSessionRef]visibilityapi.SessionTokens{owner: {Tokens: 63, CacheRead: 100}}, tokens,
+		"3 + 50 + 10 with the 100 cache-read tokens apart, the planted line left out")
 }
 
 // spec:server-rest-api/agent-session-token-totals/a-session-s-tokens-are-totalled-by-model-and-its-messages-by-mode
@@ -133,11 +134,12 @@ func TestEventArchive_AgentUsageTotalsAreTheSumOfTheMessages(t *testing.T) {
 	})
 }
 
-// tokensOf is a session's tokens as its totals count them: input, cache-write, cache-read and output.
-func tokensOf(totals visibilityapi.AgentUsageTotals) (int64, bool) {
-	var sum int64
+// tokensOf is a session's tokens as its totals count them: input, cache-write and output, and its cache reads apart.
+func tokensOf(totals visibilityapi.AgentUsageTotals) (visibilityapi.SessionTokens, bool) {
+	var sum visibilityapi.SessionTokens
 	for _, m := range totals.Models {
-		sum += m.Input + m.Output + m.CacheCreation + m.CacheRead
+		sum.Tokens += m.Input + m.Output + m.CacheCreation
+		sum.CacheRead += m.CacheRead
 	}
 	return sum, len(totals.Models) > 0
 }
