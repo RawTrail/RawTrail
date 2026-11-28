@@ -305,6 +305,8 @@ export function SessionView() {
   // A link may name a process, as an alert in the Summary does (issue #1572): the Timeline then lists the one command that started
   // it, wherever in the session it is, until the operator asks for every command or searches.
   const linkedProcess = Number(searchParams.get("process") ?? "") || 0;
+  // Keyed by the session and the process the link names, so following another alert's link in the same session focuses again.
+  const processFocusKey = `${readKey}\n${String(linkedProcess)}`;
   const [processShownAll, setProcessShownAll] = useState<string | null>(null);
   const linkedLens = linkedGrouping(linkedView, linkedGroup) !== undefined ? "timeline"
     : SESSION_LENSES.find(({ lens }) => lens === linkedView)?.lens ?? "summary";
@@ -346,7 +348,7 @@ export function SessionView() {
   // The session's commands, a page at a time, as the server groups them (issue #1425). A search asks the server for the commands it
   // finds once the operator stops typing.
   const searched = useDebounced(query.trim(), SEARCH_DELAY_MS);
-  const focusProcess = linkedProcess > 0 && processShownAll !== readKey && searched === "" ? linkedProcess : 0;
+  const focusProcess = linkedProcess > 0 && processShownAll !== processFocusKey && searched === "" ? linkedProcess : 0;
   const commandsKey = `${readKey}\n${searched}\n${String(focusProcess)}`;
   const [commandsMeta, setCommandsMeta] = useState<CommandsMeta | null>(null);
   // The commands key on screen, read when a page lands so a slower page for a key since replaced cannot overwrite the meta of the list
@@ -548,7 +550,7 @@ export function SessionView() {
             {view === "timeline" && grouped === false && focusProcess > 0 && (
               <p className="session-view__notice">
                 {"The command that started the alert's process. "}
-                <Button variant="text-link" onClick={() => { setProcessShownAll(readKey); }}>Show every command</Button>
+                <Button variant="text-link" onClick={() => { setProcessShownAll(processFocusKey); }}>Show every command</Button>
               </p>
             )}
             {view === "timeline" && grouped === false && (

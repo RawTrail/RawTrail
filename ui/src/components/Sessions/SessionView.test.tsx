@@ -484,6 +484,37 @@ describe("SessionView conversation", () => {
     expect(screen.queryByText("The command that started the alert's process.", { exact: false })).toBeNull();
   });
 
+  it("focuses again on the command of another alert's link followed after Show every command", async () => {
+    vi.spyOn(api, "listHosts").mockResolvedValue([]);
+    vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(3) }));
+    const all = sessionCommands(manyCalls(3));
+    const spy = vi.spyOn(api, "getSessionCommands").mockImplementation((_h, _s, page) => Promise.resolve(
+      page?.process === 7 ? { ...all, commands: all.commands.slice(2), total_matched: 1 }
+        : page?.process === 9 ? { ...all, commands: all.commands.slice(1, 2), total_matched: 1 }
+          : all));
+    render(
+      <MemoryRouter initialEntries={[`/agent-sessions/H1/${SESSION}?view=commands&process=7`]}>
+        <Routes>
+          <Route path="/agent-sessions/:hostId/:sessionId" element={(
+            <>
+              <SessionView />
+              <Link to={`/agent-sessions/H1/${SESSION}?view=commands&process=9`}>Another alert's command</Link>
+            </>
+          )} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("step 2", { selector: "code" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show every command" }));
+    expect(await screen.findByText("step 0", { selector: "code" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("link", { name: "Another alert's command" }));
+    expect(await screen.findByText("The command that started the alert's process.", { exact: false })).toBeVisible();
+    await waitFor(() => { expect(spy).toHaveBeenLastCalledWith("H1", SESSION, { process: 9 }); });
+    expect(await screen.findByText("step 1", { selector: "code" })).toBeVisible();
+    expect(screen.queryByText("step 0", { selector: "code" })).toBeNull();
+  });
+
   it("opens a link naming a replaced view in its grouping, whatever the operator chose before", async () => {
     vi.spyOn(api, "listHosts").mockResolvedValue([]);
     vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(2) }));
