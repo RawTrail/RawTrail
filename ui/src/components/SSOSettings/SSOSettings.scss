@@ -6,6 +6,8 @@
   max-width: $settings-form-max-width;
 
   &__status {
+    // Also used on an <output>, which is inline by default.
+    display: block;
     padding: 24px;
     color: $ui-black-50;
 

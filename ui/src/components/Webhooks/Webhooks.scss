@@ -12,6 +12,8 @@
 
   &__error,
   &__save-error {
+    // Also used on an <output>, which is inline by default.
+    display: block;
     color: var(--color-danger, #b00020);
   }
 

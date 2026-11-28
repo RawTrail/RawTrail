@@ -271,14 +271,14 @@ export function Webhooks() {
         <h3>{form.editingId === null ? "Add destination" : "Edit destination"}</h3>
         {draftRestored !== null && <ReauthDraftNotice />}
         {draftRestored?.secretEntered && (
-          <p className="webhooks__save-error" role="status">
+          <output className="webhooks__save-error">
             The signing secret was not kept, since it is never stored in the browser: enter it again before saving.{" "}
             {form.editingId !== null && (
               <Button type="button" variant="text-link" onClick={() => { setDraftRestored({ secretEntered: false }); }}>
                 Keep the current secret
               </Button>
             )}
-          </p>
+          </output>
         )}
         <Input id="wh-name" label="Name" value={form.name} onChange={(e) => { update("name", e.target.value); }} />
         <Input
