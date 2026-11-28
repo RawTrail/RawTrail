@@ -47,7 +47,7 @@ describe("SessionAlertRules", () => {
 
   // spec:web-ui/the-summary-lists-a-session-s-alerts-by-rule/an-alert-opens-the-command-that-raised-it
   it("opens a rule to its latest alerts, each linking to the alert and to the command that raised it", async () => {
-    const spy = vi.spyOn(api, "listAlerts").mockResolvedValue([alert(901, 77), alert(902, 78)]);
+    const spy = vi.spyOn(api, "listAlerts").mockResolvedValue([{ ...alert(901, 77), origin: "SigmaHQ, by remotephone" }, alert(902, 78)]);
     renderRules([rule({ rule_id: "agent_credential_read", title: "AI agent read a credential file", count: 2 })]);
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
     expect(spy).toHaveBeenCalledWith({ host_id: "H1", agent_session: SESSION, rule_id: "agent_credential_read", limit: 50 });
@@ -57,6 +57,8 @@ describe("SessionAlertRules", () => {
     const commands = screen.getAllByRole("link", { name: "Command in the Timeline" });
     expect(commands[0]).toHaveAttribute("href", `/agent-sessions/H1/${SESSION}?view=commands&process=77`);
     expect(commands[1]).toHaveAttribute("href", `/agent-sessions/H1/${SESSION}?view=commands&process=78`);
+    // The imported corpus's licence requires the rule's credit wherever a match is shown.
+    expect(screen.getByText("SigmaHQ, by remotephone")).toBeVisible();
     expect(screen.queryByText(/^The latest/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Hide" }));
@@ -66,13 +68,13 @@ describe("SessionAlertRules", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("links a rule with more alerts than it reads to all of them in the Alerts page, and says when they cannot be read", async () => {
+  it("links a rule with more alerts than it reads to more of them in the Alerts page, and says when they cannot be read", async () => {
     vi.spyOn(api, "listAlerts").mockResolvedValueOnce([alert(1, 1)]).mockRejectedValueOnce(new Error("boom"));
     renderRules([rule({}), rule({ rule_id: "other", title: "Other", count: 3 })]);
     const [busy, other] = screen.getAllByRole("button", { name: "Show them" });
     fireEvent.click(busy);
     expect(await screen.findByText(`The latest 1 of ${(1772).toLocaleString()}.`, { exact: false })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open them all in Alerts" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "See more in Alerts" })).toHaveAttribute(
       "href", `/alerts?host_id=H1&agent_session=${SESSION}&status=&rule_id=suspicious_exec`);
     fireEvent.click(other);
     expect(await screen.findByRole("alert")).toHaveTextContent("These alerts could not be read.");

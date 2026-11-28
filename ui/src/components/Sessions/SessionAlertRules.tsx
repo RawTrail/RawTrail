@@ -81,13 +81,15 @@ function RuleAlertList({ hostId, sessionId, rule, read }: {
           <li key={a.id}>
             <Link to={`/alerts/${String(a.id)}`} title={a.created_at}>{`Alert ${String(a.id)}, ${formatRelativeISO(a.created_at)}`}</Link>
             <Link to={commandHref(hostId, sessionId, a)}>Command in the Timeline</Link>
+            {/* The imported corpus's licence requires the rule's credit wherever a match is shown, as AlertList shows it. */}
+            {a.origin && <span className="session-alert-rules__origin">{a.origin}</span>}
           </li>
         ))}
       </ul>
       {rule.count > read.alerts.length && (
         <p className="session-alert-rules__note">
           {`The latest ${read.alerts.length.toLocaleString()} of ${rule.count.toLocaleString()}. `}
-          <Link to={alertsHref(hostId, sessionId, rule.rule_id)}>Open them all in Alerts</Link>
+          <Link to={alertsHref(hostId, sessionId, rule.rule_id)}>See more in Alerts</Link>
         </p>
       )}
     </>

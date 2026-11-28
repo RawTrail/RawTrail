@@ -39,6 +39,10 @@ function formatSource(source: string): string {
   return SOURCE_LABELS.get(source) ?? source;
 }
 
+// SCOPED_LIMIT is how many alerts a list scoped by a link reads, newest first: enough to reach past a busy session's commonest rule
+// to its rare ones, and the list says when it stops there.
+const SCOPED_LIMIT = 1000;
+
 // scopeText says what a scoped list holds: the alerts of one rule, of one session, on one host, as far as the link narrowed it.
 function scopeText(host: string, session: string, rule: string): string {
   const parts = [rule && `raised by ${rule}`, session && `in session ${shortSessionId(session)}`, host && `on ${host}`].filter(Boolean);
@@ -58,8 +62,14 @@ export function AlertList() {
   // Default to showing only open alerts, matching the landing-page default on every
   // mature EDR (Defender, CrowdStrike, Elastic, etc). Resolved/acknowledged alerts are
   // one click away via the Status dropdown but don't clutter the default view.
-  // A link that names a status (empty for every status) opens on it.
-  const [statusFilter, setStatusFilter] = useState(() => searchParams.get("status") ?? "open");
+  // A link that names a status (empty for every status) opens on it, and the operator's pick from the dropdown holds until the link's
+  // status changes, so following another link while the page is open applies its status.
+  const linkedStatus = searchParams.get("status") ?? "open";
+  const [statusChoice, setStatusChoice] = useState<{ linked: string; value: string } | null>(null);
+  const statusFilter = statusChoice?.linked === linkedStatus ? statusChoice.value : linkedStatus;
+  const setStatusFilter = (value: string) => { setStatusChoice({ linked: linkedStatus, value }); };
+  const scoped = hostScope !== "" || sessionScope !== "" || ruleScope !== "";
+  // A scoped list reads up to SCOPED_LIMIT alerts, the newest first; the page says so when that many came back.
   const [severityFilter, setSeverityFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
   // Resolve host_id -> enrollment hostname so the Host column reads like the host list and search: analysts recognize a hostname, not a
@@ -77,6 +87,7 @@ export function AlertList() {
       host_id: hostScope || undefined,
       agent_session: sessionScope || undefined,
       rule_id: ruleScope || undefined,
+      limit: scoped ? SCOPED_LIMIT : undefined,
     })
       .then((result) => {
         if (!cancelled) setAlerts(result);
@@ -88,7 +99,7 @@ export function AlertList() {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [statusFilter, severityFilter, sourceFilter, hostScope, sessionScope, ruleScope]);
+  }, [statusFilter, severityFilter, sourceFilter, hostScope, sessionScope, ruleScope, scoped]);
 
   const applyStatus = (prev: Alert[], alertId: number, newStatus: string): Alert[] => {
     // If the current filter no longer matches, remove the row instead of just patching it.
@@ -169,6 +180,9 @@ export function AlertList() {
           {" "}
           <Link to="/alerts">Show every alert</Link>
         </p>
+      )}
+      {scoped && !loading && alerts.length >= SCOPED_LIMIT && (
+        <p className="alert-list__scope">{`The latest ${SCOPED_LIMIT.toLocaleString()} are listed; older ones are not.`}</p>
       )}
       {loading && <EmptyState>Loading alerts...</EmptyState>}
       {error && !loading && <EmptyState>Error: {error}</EmptyState>}

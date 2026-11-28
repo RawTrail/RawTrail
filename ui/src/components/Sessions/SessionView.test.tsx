@@ -484,6 +484,30 @@ describe("SessionView conversation", () => {
     expect(screen.queryByText("The command that started the alert's process.", { exact: false })).toBeNull();
   });
 
+  it("opens the Timeline a command link names even after the operator picked another view", async () => {
+    vi.spyOn(api, "listHosts").mockResolvedValue([]);
+    vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(3) }));
+    const all = sessionCommands(manyCalls(3));
+    vi.spyOn(api, "getSessionCommands").mockImplementation((_h, _s, page) => Promise.resolve(
+      page?.process === 7 ? { ...all, commands: all.commands.slice(2), total_matched: 1 } : all));
+    render(
+      <MemoryRouter initialEntries={[`/agent-sessions/H1/${SESSION}`]}>
+        <Routes>
+          <Route path="/agent-sessions/:hostId/:sessionId" element={(
+            <>
+              <SessionView />
+              <Link to={`/agent-sessions/H1/${SESSION}?view=commands&process=7`}>An alert's command</Link>
+            </>
+          )} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    openLens("Summary");
+    fireEvent.click(screen.getByRole("link", { name: "An alert's command" }));
+    expect(await screen.findByText("The command that started the alert's process.", { exact: false })).toBeVisible();
+    expect(await screen.findByText("step 2", { selector: "code" })).toBeVisible();
+  });
+
   it("focuses again on the command of another alert's link followed after Show every command", async () => {
     vi.spyOn(api, "listHosts").mockResolvedValue([]);
     vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(3) }));

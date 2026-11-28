@@ -151,7 +151,11 @@ func TestAgentSessionCommands_Lists(t *testing.T) {
 // read returns that one command whole, not a page the operator has to load more of to reach it.
 func TestAgentSessionCommands_ProcessReadsTheCommandThatStartedIt(t *testing.T) {
 	t.Parallel()
-	srv := newCommandsServer(t, fakeService{buildScopedTree: commandsTree(false)}, commandsCalls(), summarySession())
+	// Each parallel subtest gets its own server: the fake tool call reader records its filter unsynchronized.
+	newServer := func(t *testing.T) *httptest.Server {
+		t.Helper()
+		return newCommandsServer(t, fakeService{buildScopedTree: commandsTree(false)}, commandsCalls(), summarySession())
+	}
 
 	cases := []struct {
 		name    string
@@ -164,7 +168,7 @@ func TestAgentSessionCommands_ProcessReadsTheCommandThatStartedIt(t *testing.T) 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			status, got := getCommands(t, srv, "?process="+tc.process)
+			status, got := getCommands(t, newServer(t), "?process="+tc.process)
 			require.Equal(t, http.StatusOK, status)
 			require.Len(t, got.Commands, 1)
 			assert.Equal(t, tc.want, got.Commands[0].Command)
@@ -174,6 +178,7 @@ func TestAgentSessionCommands_ProcessReadsTheCommandThatStartedIt(t *testing.T) 
 
 	t.Run("a process no command started is not found, and one that is not an id is refused", func(t *testing.T) {
 		t.Parallel()
+		srv := newServer(t)
 		status, _ := getCommands(t, srv, "?process=999")
 		assert.Equal(t, http.StatusNotFound, status)
 		for _, bad := range []string{"x", "0", "-3"} {
