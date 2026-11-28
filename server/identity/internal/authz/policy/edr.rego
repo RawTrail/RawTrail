@@ -85,7 +85,8 @@ reauth_satisfied if input.actor.auth_method == "service_account"
 # and detection tuning (exclusions, rule modes, watched paths), any of
 # which can blind detection fleet-wide, and every application control write
 # (issue #1575), since an allow rule or a deleted block rule lifts a block on
-# every host its policy covers. alert.resolve needs it only when
+# every host its policy covers, and the access settings that decide who can act and where alerts
+# go (users, invites, service accounts, and saves of the sign-in and webhook settings). alert.resolve needs it only when
 # the alert is critical-severity. Add new rules here as the action set grows; the
 # pattern is "rule fires when this action+resource pair is destructive
 # enough to warrant proving recent possession of credentials."
@@ -97,7 +98,17 @@ requires_fresh_auth(action, _) if {
 		"application_control.rule_delete", "application_control.rule_bulk_upsert",
 		"application_control.policy_create", "application_control.policy_update",
 		"application_control.policy_delete",
+		"user.manage", "user.invite",
+		"service_account.create", "service_account.rotate", "service_account.revoke",
 	}
+}
+
+# The access settings whose action also gates reading them (issue #1575): a save of the sign-in settings (which can make any SSO
+# user an admin on their next sign-in) and a webhook change (where alerts go) need freshness; opening the page does not. The
+# handler marks a save with resource.write.
+requires_fresh_auth(action, resource) if {
+	action in {"sso.manage", "webhook.manage"}
+	resource.write == true
 }
 
 requires_fresh_auth("alert.resolve", resource) if {

@@ -1,5 +1,9 @@
-import { useEffect, useState } from "react";
-import { createUser, listUsers, setUserRole, setUserStatus, type AdminUser } from "../../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createUser, listUsers, ReauthRequiredError, setUserRole, setUserStatus, type AdminUser } from "../../api";
+import { useReauthDraft } from "../../hooks/useReauthDraft";
+import { useReauthRetry } from "../../hooks/useReauthRetry";
+import { ReauthModal } from "../ReauthModal";
+import { ReauthDraftNotice } from "../ReauthDraftNotice";
 import { useCan, PermissionAction } from "../../permissions-core";
 import { PageHeader } from "../ui/PageHeader";
 import { Card } from "../ui/Card";
@@ -11,6 +15,23 @@ import { BINDABLE_ROLES, roleLabel } from "../../roles";
 
 // ROLES are the seeded roles an admin may assign; see BINDABLE_ROLES.
 const ROLES = BINDABLE_ROLES;
+
+// InviteUnsaved is the Add user form's unsaved work, kept across an identity provider sign-in (issue #1575).
+interface InviteUnsaved {
+  readonly email: string;
+  readonly role: string;
+}
+
+// parseInviteUnsaved takes back saved form work only when it is this form's shape and names a role the form offers.
+function parseInviteUnsaved(raw: unknown): InviteUnsaved | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { email, role } = raw as Record<string, unknown>;
+  if (typeof email !== "string" || typeof role !== "string" || !ROLES.some((r) => r.value === role)) return undefined;
+  return { email, role };
+}
+
+// NOT_SAVED is what a change says when the operator cancels the fresh sign-in it needed.
+const NOT_SAVED = "Not saved: confirm your identity to make this change.";
 
 function roleVariant(role: string): BadgeVariant {
   switch (role) {
@@ -48,6 +69,29 @@ export function Users() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  // Changing a user and adding one need a fresh sign-in (issue #1575): each change goes through the reauth prompt, and is run again
+  // once the operator confirms their identity in place. An identity provider sign-in leaves the page, so the Add user form keeps its
+  // work across it.
+  const { call: withReauth, modal: reauthModal } = useReauthRetry(useCallback(async (change: () => Promise<unknown>) => {
+    await change();
+  }, []));
+  const inviteUnsaved: InviteUnsaved | null =
+    canInvite && showCreate && (newEmail !== "" || newRole !== ROLES[0].value) ? { email: newEmail, role: newRole } : null;
+  const { restored, consume } = useReauthDraft<InviteUnsaved>("users-invite", inviteUnsaved, parseInviteUnsaved);
+  const restoredOnMount = useRef(restored);
+  const [inviteRestored, setInviteRestored] = useState(false);
+  useEffect(() => {
+    const kept = restoredOnMount.current;
+    if (kept === undefined) return;
+    // Applied once, after mount, so a render React replays does not fill the form twice.
+    restoredOnMount.current = undefined;
+    setShowCreate(true);
+    setNewEmail(kept.email);
+    setNewRole(kept.role);
+    setInviteRestored(true);
+    consume();
+  }, [consume]);
+
   function reload(): void {
     listUsers()
       // Clear any prior load error on success so the page recovers after a transient failure (the render gates on error === null).
@@ -79,10 +123,10 @@ export function Users() {
     // flight; reload() reconciles with server truth on success, and reverts the optimistic change on failure.
     setUsers((rows) => rows?.map((x) => (x.id === u.id ? { ...x, role, roles: [role] } : x)) ?? rows);
     try {
-      await setUserRole(u.id, role);
+      await withReauth(() => setUserRole(u.id, role));
       reload();
     } catch (err: unknown) {
-      setActionError(friendlyError(err, "Failed to change role."));
+      setActionError(err instanceof ReauthRequiredError ? NOT_SAVED : friendlyError(err, "Failed to change role."));
       reload();
     } finally {
       setBusyID(null);
@@ -93,10 +137,10 @@ export function Users() {
     setBusyID(u.id);
     setActionError(null);
     try {
-      await setUserStatus(u.id, status);
+      await withReauth(() => setUserStatus(u.id, status));
       reload();
     } catch (err: unknown) {
-      setActionError(friendlyError(err, "Failed to change status."));
+      setActionError(err instanceof ReauthRequiredError ? NOT_SAVED : friendlyError(err, "Failed to change status."));
     } finally {
       setBusyID(null);
     }
@@ -104,6 +148,7 @@ export function Users() {
 
   function resetCreateForm(): void {
     setShowCreate(false);
+    setInviteRestored(false);
     setCreateError(null);
     setNewEmail("");
     setNewRole(ROLES[0].value);
@@ -120,14 +165,16 @@ export function Users() {
     // Clear any stale page-level banner from a prior row mutation so a successful invite doesn't leave an unrelated error showing.
     setActionError(null);
     try {
-      await createUser(email, newRole);
+      await withReauth(() => createUser(email, newRole));
       resetCreateForm();
       reload();
     } catch (err: unknown) {
       // 409 = duplicate email. 403 on this form means lost/stale user.invite (the form is gated on it and never offers super_admin),
       // not the super-admin restriction friendlyError assumes, so give an accurate message here.
       const msg = err instanceof Error ? err.message : "";
-      if (msg.includes("409")) {
+      if (err instanceof ReauthRequiredError) {
+        setCreateError(NOT_SAVED);
+      } else if (msg.includes("409")) {
         setCreateError("A user with that email already exists.");
       } else if (msg.includes("403")) {
         setCreateError("You do not have permission to add users.");
@@ -153,11 +200,13 @@ export function Users() {
         }
       />
 
+      <ReauthModal {...reauthModal} />
       {actionError !== null && <div className="users__error" role="alert">{actionError}</div>}
 
       {canInvite && showCreate && (
         <Card padding="large">
           <h2 className="users__card-title">Add user</h2>
+          {inviteRestored && <ReauthDraftNotice />}
           <p className="users__help">
             Pre-provision an operator by email and role. They are staged as pending until their first single sign-on, at which point they
             land in the role you assign here instead of the default analyst role.

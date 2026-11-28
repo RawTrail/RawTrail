@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
-import { getSSOConfig, updateSSOConfig, testSSOConnection, SSOApiError, type SSOConfig, type SSOGroupRole } from "../../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getSSOConfig, ReauthRequiredError, updateSSOConfig, testSSOConnection, SSOApiError, type SSOConfig, type SSOGroupRole,
+} from "../../api";
+import { useReauthDraft } from "../../hooks/useReauthDraft";
+import { useReauthRetry } from "../../hooks/useReauthRetry";
+import { ReauthModal } from "../ReauthModal";
+import { ReauthDraftNotice } from "../ReauthDraftNotice";
 import { isHTTPURL } from "../../urls";
 import { PageHeader } from "../ui/PageHeader";
 import { Card } from "../ui/Card";
@@ -81,6 +87,41 @@ function groupMappingError(claim: string, groupRoles: readonly SSOGroupRole[]): 
 
 type TestResult = { ok: boolean; reason?: string } | null;
 
+// SSOUnsaved is the page's unsaved work, kept across an identity provider sign-in (issue #1575): every field but the client secret,
+// which never goes into browser storage, whether one was being entered, and the configuration version the edits were made against.
+interface SSOUnsaved {
+  readonly form: Omit<FormState, "secret">;
+  readonly secretEntered: boolean;
+  readonly baseVersion: string;
+}
+
+// parseSSOUnsaved takes back saved work only when it is this page's shape.
+function parseSSOUnsaved(raw: unknown): SSOUnsaved | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { form, secretEntered, baseVersion } = raw as Record<string, unknown>;
+  if (typeof secretEntered !== "boolean" || typeof baseVersion !== "string" || typeof form !== "object" || form === null) {
+    return undefined;
+  }
+  const f = form as Record<string, unknown>;
+  const strings = typeof f.issuer === "string" && typeof f.clientID === "string" && typeof f.externalURL === "string" &&
+    typeof f.defaultRole === "string" && typeof f.groupsClaim === "string";
+  const groupRoles = Array.isArray(f.groupRoles) && f.groupRoles.every((g: unknown) => typeof g === "object" && g !== null &&
+    typeof (g as Record<string, unknown>).group === "string" && typeof (g as Record<string, unknown>).role === "string");
+  if (!strings || !groupRoles || typeof f.requestGroupsScope !== "boolean") return undefined;
+  return { form: form as Omit<FormState, "secret">, secretEntered, baseVersion };
+}
+
+// withoutSecret is a form as it may be stored, and compared: the secret is write-only and never kept.
+function withoutSecret(f: FormState): Omit<FormState, "secret"> {
+  return {
+    issuer: f.issuer, clientID: f.clientID, externalURL: f.externalURL, defaultRole: f.defaultRole, groupsClaim: f.groupsClaim,
+    groupRoles: f.groupRoles, requestGroupsScope: f.requestGroupsScope,
+  };
+}
+
+// NOT_SAVED is what a save says when the operator cancels the fresh sign-in it needed.
+const NOT_SAVED = "Not saved: confirm your identity to save these settings.";
+
 export function SSOSettings() {
   const [config, setConfig] = useState<SSOConfig | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
@@ -94,13 +135,36 @@ export function SSOSettings() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult>(null);
 
+  // A save needs a fresh sign-in (issue #1575): it can make any SSO user an admin on their next sign-in. It goes through the reauth
+  // prompt and is saved again once the operator confirms their identity in place; an identity provider sign-in leaves the page, so
+  // the edits are kept across it, all but the client secret.
+  const { call: saveWithReauth, modal: reauthModal } = useReauthRetry(useCallback(
+    (in_: Parameters<typeof updateSSOConfig>[0]) => updateSSOConfig(in_), []));
+  const [baseVersion, setBaseVersion] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState<{ secretEntered: boolean } | null>(null);
+  const unsaved: SSOUnsaved | null =
+    form !== null && config !== null &&
+      (JSON.stringify(withoutSecret(form)) !== JSON.stringify(withoutSecret(toForm(config))) || form.secret.trim() !== "")
+      ? { form: withoutSecret(form), secretEntered: form.secret.trim() !== "", baseVersion: baseVersion ?? config.version }
+      : null;
+  const { restored, consume } = useReauthDraft<SSOUnsaved>("sso-settings", unsaved, parseSSOUnsaved);
+  const restoredOnMount = useRef(restored);
+
   useEffect(() => {
     let cancelled = false;
     getSSOConfig()
       .then((cfg) => {
         if (cancelled) return;
         setConfig(cfg);
-        setForm(toForm(cfg));
+        const kept = restoredOnMount.current;
+        if (kept === undefined) {
+          setForm(toForm(cfg));
+          return;
+        }
+        setForm({ ...kept.form, secret: "" });
+        setBaseVersion(kept.baseVersion);
+        setDraftRestored({ secretEntered: kept.secretEntered });
+        consume();
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load SSO configuration");
@@ -111,7 +175,7 @@ export function SSOSettings() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [consume]);
 
   if (loading) return <div className="sso-settings__status">Loading...</div>;
   if (error) return <div className="sso-settings__status sso-settings__status--error">Error: {error}</div>;
@@ -140,7 +204,10 @@ export function SSOSettings() {
 
   async function handleSave() {
     if (!form || !config) return;
-    const invalid = validate(form);
+    // A secret change kept from before a sign-in is not dropped silently: saving waits for the secret, or for keeping the current one.
+    const invalid = draftRestored?.secretEntered && form.secret.trim() === ""
+      ? "Enter the new client secret again, or choose to keep the current secret."
+      : validate(form);
     if (invalid) {
       setSaveError(invalid);
       return;
@@ -152,7 +219,7 @@ export function SSOSettings() {
     // secret to blanks (which would silently break SSO logins).
     const secret = form.secret.trim();
     try {
-      const updated = await updateSSOConfig({
+      const updated = await saveWithReauth({
         issuer: form.issuer.trim(),
         client_id: form.clientID.trim(),
         // Omit the secret unless the operator entered a new value (write-only rotate).
@@ -167,12 +234,18 @@ export function SSOSettings() {
         group_roles: form.groupRoles,
         // The configuration this page was editing. Sending it is what stops a save from overwriting a change made since the page
         // loaded: the server refuses rather than replacing what it never showed the operator (issue #1046).
-        version: config.version,
+        version: baseVersion ?? config.version,
       });
       setConfig(updated);
       setForm(toForm(updated));
+      setBaseVersion(null);
+      setDraftRestored(null);
       setSaved(true);
     } catch (err: unknown) {
+      if (err instanceof ReauthRequiredError) {
+        setSaveError(NOT_SAVED);
+        return;
+      }
       // A conflict is not a failure to explain in transport terms. Nothing was saved, somebody else's change is what is stored, and
       // the only way forward is to look at it: saying so beats "API error: 409 Conflict", and beats a retry that would overwrite
       // the change the operator has not seen.
@@ -219,7 +292,10 @@ export function SSOSettings() {
     }
   }
 
+  // The reauth modal sits outside the form: its own submit would otherwise bubble into this form's and start a second save.
   return (
+    <>
+    <ReauthModal {...reauthModal} />
     <form
       className="sso-settings"
       onSubmit={(e) => {
@@ -232,6 +308,19 @@ export function SSOSettings() {
         subtitle="Operators sign in through your OpenID Connect provider. One identity provider is configured per deployment."
         actions={config.configured ? <Badge variant="success">Configured</Badge> : <Badge variant="neutral">Not configured</Badge>}
       />
+      {draftRestored !== null && (
+        <>
+          <ReauthDraftNotice setChanged={baseVersion !== null && baseVersion !== config.version} />
+          {draftRestored.secretEntered && (
+            <p className="sso-settings__status" role="status">
+              The new client secret was not kept, since it is never stored in the browser: enter it again before saving.{" "}
+              <Button type="button" variant="text-link" onClick={() => { setDraftRestored({ secretEntered: false }); }}>
+                Keep the current secret
+              </Button>
+            </p>
+          )}
+        </>
+      )}
 
       <Card padding="large">
         <div className="sso-settings__card-head">
@@ -418,5 +507,6 @@ export function SSOSettings() {
         </Button>
       </div>
     </form>
+    </>
   );
 }

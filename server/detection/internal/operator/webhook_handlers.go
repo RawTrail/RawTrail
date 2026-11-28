@@ -69,7 +69,7 @@ func (h *Handler) registerWebhookRoutes(mux httpserver.Router) {
 // handleTestWebhook sends a signed test delivery to a destination and reports the immediate outcome, without creating an alert. It is
 // gated on webhook.manage and subject to the same SSRF guards + signing as a real delivery.
 func (h *Handler) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
-	if !h.gateWebhook(w, r) {
+	if !h.gateWebhook(w, r, false) {
 		return
 	}
 	if h.webhookTester == nil {
@@ -112,9 +112,11 @@ func testSendReason(err error) string {
 }
 
 // gateWebhook runs the shared authz + configured checks every webhook route funnels through. It returns false (and has written the
-// response) when the caller should stop.
-func (h *Handler) gateWebhook(w http.ResponseWriter, r *http.Request) bool {
-	if !identityapi.HTTPGate(r.Context(), w, h.authz, h.logger, identityapi.ActionWebhookManage, identityapi.Resource{Type: "webhook"}) {
+// response) when the caller should stop. write is set by the routes that create, edit or delete a webhook, which ask for a fresh
+// sign-in (issue #1575): a webhook decides where alerts go. Listing, reading deliveries and sending a test do not.
+func (h *Handler) gateWebhook(w http.ResponseWriter, r *http.Request, write bool) bool {
+	if !identityapi.HTTPGate(r.Context(), w, h.authz, h.logger, identityapi.ActionWebhookManage,
+		identityapi.Resource{Type: "webhook", Write: write}) {
 		return false
 	}
 	if h.webhookAdmin == nil {
@@ -125,7 +127,7 @@ func (h *Handler) gateWebhook(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (h *Handler) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
-	if !h.gateWebhook(w, r) {
+	if !h.gateWebhook(w, r, false) {
 		return
 	}
 	dests, err := h.webhookAdmin.ListWebhookDestinations(r.Context())
@@ -141,7 +143,7 @@ func (h *Handler) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
-	if !h.gateWebhook(w, r) {
+	if !h.gateWebhook(w, r, true) {
 		return
 	}
 	in, ok := h.decodeWebhookInput(w, r)
@@ -163,7 +165,7 @@ func (h *Handler) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
-	if !h.gateWebhook(w, r) {
+	if !h.gateWebhook(w, r, true) {
 		return
 	}
 	id, ok := h.webhookID(w, r)
@@ -187,7 +189,7 @@ func (h *Handler) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
-	if !h.gateWebhook(w, r) {
+	if !h.gateWebhook(w, r, true) {
 		return
 	}
 	id, ok := h.webhookID(w, r)
@@ -202,7 +204,7 @@ func (h *Handler) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleListWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
-	if !h.gateWebhook(w, r) {
+	if !h.gateWebhook(w, r, false) {
 		return
 	}
 	id, ok := h.webhookID(w, r)

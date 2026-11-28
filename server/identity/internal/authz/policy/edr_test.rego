@@ -39,9 +39,10 @@ test_super_admin_can_read_audit if {
 
 # --- admin: granted host + alert + user actions, NOT audit.read. ----
 
+# Inviting needs a fresh sign-in (issue #1575), so this admin signed in recently.
 test_admin_can_invite_user if {
 	d := authz.decision with input as {
-		"actor": {"roles": [{"role_id": "admin", "scope_type": "global", "scope_id": "*"}]},
+		"actor": {"roles": [{"role_id": "admin", "scope_type": "global", "scope_id": "*"}], "session_fresh": true},
 		"action": "user.invite",
 		"resource": {"type": "user", "id": "newbie@example.com"},
 	}
@@ -272,6 +273,66 @@ test_admin_app_control_read_unaffected_by_stale_session if {
 		"resource": {"type": "application_control"},
 	}
 	d == {"allow": true, "reason": "granted"}
+}
+
+# The access settings (issue #1575): user, invite and service-account writes always need a fresh
+# session; sign-in and webhook settings only for a write, since their action also gates reading them.
+
+access_writes := {
+	{"action": "user.manage", "resource": {"type": "user"}},
+	{"action": "user.invite", "resource": {"type": "user"}},
+	{"action": "service_account.create", "resource": {"type": "service_account"}},
+	{"action": "service_account.rotate", "resource": {"type": "service_account"}},
+	{"action": "service_account.revoke", "resource": {"type": "service_account"}},
+	{"action": "sso.manage", "resource": {"type": "sso_config", "write": true}},
+	{"action": "webhook.manage", "resource": {"type": "webhook", "write": true}},
+}
+
+test_admin_access_writes_denied_when_stale if {
+	every req in access_writes {
+		d := authz.decision with input as {
+			"actor": {
+				"roles": [{"role_id": "admin", "scope_type": "global", "scope_id": "*"}],
+				"session_fresh": false,
+			},
+			"action": req.action,
+			"resource": req.resource,
+		}
+		d == {"allow": false, "reason": "reauth_required"}
+	}
+}
+
+test_admin_access_writes_allowed_when_fresh if {
+	every req in access_writes {
+		d := authz.decision with input as {
+			"actor": {
+				"roles": [{"role_id": "admin", "scope_type": "global", "scope_id": "*"}],
+				"session_fresh": true,
+			},
+			"action": req.action,
+			"resource": req.resource,
+		}
+		d == {"allow": true, "reason": "granted"}
+	}
+}
+
+test_admin_reads_sso_and_webhooks_on_a_stale_session if {
+	every req in {
+		{"action": "sso.manage", "resource": {"type": "sso_config"}},
+		{"action": "webhook.manage", "resource": {"type": "webhook"}},
+		{"action": "user.read", "resource": {"type": "user"}},
+		{"action": "service_account.read", "resource": {"type": "service_account"}},
+	} {
+		d := authz.decision with input as {
+			"actor": {
+				"roles": [{"role_id": "admin", "scope_type": "global", "scope_id": "*"}],
+				"session_fresh": false,
+			},
+			"action": req.action,
+			"resource": req.resource,
+		}
+		d == {"allow": true, "reason": "granted"}
+	}
 }
 
 # --- Service-account exemption: the reauth gate is a human-interactive-session

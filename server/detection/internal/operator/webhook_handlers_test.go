@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -355,4 +356,53 @@ func TestWebhookAdminErrorBranches(t *testing.T) {
 		assert.Equal(t, webhookDeliveriesMaxLimit, gotLimit, "limit is clamped to the hard maximum")
 		assert.Equal(t, "[]", strings.TrimSpace(string(body)), "a nil slice serializes as an empty array, not null")
 	})
+}
+
+// writeRecordingAuthZ allows every action and records, per request, whether the resource was marked written.
+type writeRecordingAuthZ struct {
+	mu     sync.Mutex
+	writes []bool
+}
+
+func (a *writeRecordingAuthZ) Allow(_ context.Context, _ identityapi.Action, res identityapi.Resource) (identityapi.Decision, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.writes = append(a.writes, res.Write)
+	return identityapi.Decision{Allow: true, Reason: identityapi.ReasonGranted}, nil
+}
+
+func (a *writeRecordingAuthZ) last() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.writes[len(a.writes)-1]
+}
+
+// spec:server-identity-authentication/reauthentication-is-required-for-destructive-actions/access-settings-changes-need-a-fresh-session
+//
+// A webhook decides where alerts go, so creating, editing or deleting one marks the resource written, which the policy answers with
+// a fresh sign-in (issue #1575). Listing, reading deliveries and sending a test leave it unmarked, so the page opens on a stale
+// session.
+func TestWebhookRoutes_MarkOnlyChangesAsWrites(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		method, path, body string
+		write              bool
+	}{
+		{http.MethodGet, "/api/settings/webhooks", "", false},
+		{http.MethodGet, "/api/settings/webhooks/1/deliveries", "", false},
+		{http.MethodPost, "/api/settings/webhooks/1/test", "", false},
+		{http.MethodPost, "/api/settings/webhooks", `{"name":"x"}`, true},
+		{http.MethodPut, "/api/settings/webhooks/1", `{"name":"x"}`, true},
+		{http.MethodDelete, "/api/settings/webhooks/1", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			t.Parallel()
+			authz := &writeRecordingAuthZ{}
+			srv := serveWebhookHandler(t, authz, &fakeWebhookAdmin{}, nil)
+			webhookDo(t, srv, tc.method, tc.path, tc.body)
+			require.NotEmpty(t, authz.writes, "the route asked the chokepoint")
+			assert.Equal(t, tc.write, authz.last())
+		})
+	}
 }

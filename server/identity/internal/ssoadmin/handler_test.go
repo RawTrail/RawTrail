@@ -685,3 +685,32 @@ func TestHandleUpdate_reportsTheVersionTheWriteRead(t *testing.T) {
 	assert.Equal(t, "5.9", resp.Version)
 	assert.Equal(t, "https://saved.example.com", resp.Issuer, "and the values the version describes")
 }
+
+// writeRecordingAuthZ allows and records whether each request marked the resource written.
+type writeRecordingAuthZ struct{ writes []bool }
+
+func (a *writeRecordingAuthZ) Allow(_ context.Context, _ api.Action, res api.Resource) (api.Decision, error) {
+	a.writes = append(a.writes, res.Write)
+	return api.Decision{Allow: true, Reason: "granted"}, nil
+}
+
+// spec:server-identity-authentication/reauthentication-is-required-for-destructive-actions/access-settings-changes-need-a-fresh-session
+//
+// A save of the sign-in settings, which can make any SSO user an admin on their next sign-in, marks the resource written so the
+// policy asks for a fresh sign-in (issue #1575). Reading the settings and testing a connection do not, so the page opens on a stale
+// session.
+func TestSSORoutes_MarkOnlyTheSaveAsAWrite(t *testing.T) {
+	t.Parallel()
+	authz := &writeRecordingAuthZ{}
+	store := &fakeStore{cfg: &ssoconfig.Config{Issuer: "https://idp.example.com", ClientID: "cid", HasSecret: true}}
+	h := NewHandler(store, (&fakeRead{version: Version{App: 3}}).fn, (&captureApply{}).fn, authz, &captureAudit{}, okProbe, nil)
+
+	h.handleGet(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/settings/sso", nil))
+	h.handleTestConnection(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/x",
+		strings.NewReader(`{"issuer":"https://idp.example.com"}`)))
+	h.handleUpdate(httptest.NewRecorder(), putReq(t, updateRequest{
+		Issuer: "https://idp.example.com", ClientID: "cid", ExternalURL: "https://edr.example.com", Scopes: []string{"openid"},
+		DefaultRole: "analyst",
+	}))
+	assert.Equal(t, []bool{false, false, true}, authz.writes, "read, test, then save")
+}

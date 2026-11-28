@@ -232,10 +232,19 @@ var freshAuthActions = map[api.Action]struct{}{
 	api.ActionAppControlPolicyCreate:   {},
 	api.ActionAppControlPolicyUpdate:   {},
 	api.ActionAppControlPolicyDelete:   {},
+
+	api.ActionUserManage:           {},
+	api.ActionUserInvite:           {},
+	api.ActionServiceAccountCreate: {},
+	api.ActionServiceAccountRotate: {},
+	api.ActionServiceAccountRevoke: {},
 }
 
 func requiresFreshAuth(action api.Action, resource api.Resource) bool {
 	if _, ok := freshAuthActions[action]; ok {
+		return true
+	}
+	if resource.Write && (action == api.ActionSSOManage || action == api.ActionWebhookManage) {
 		return true
 	}
 	return action == api.ActionAlertResolve && resource.Severity == "critical"

@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import * as api from "../../api";
 import { ServiceAccounts } from "./ServiceAccounts";
+import { setReauthDraftUser } from "../../reauthDraft";
 
 const baseAccounts: api.ServiceAccount[] = [
   {
@@ -306,5 +307,49 @@ describe("ServiceAccounts", () => {
     await screen.findByLabelText("Client secret");
     expect(() => { fireEvent.click(screen.getByRole("button", { name: "Copy client secret" })); }).not.toThrow();
     vi.unstubAllGlobals();
+  });
+});
+
+// Creating, rotating and revoking a service account need a fresh sign-in (issue #1575).
+describe("ServiceAccounts and a fresh sign-in", () => {
+  beforeEach(() => {
+    setReauthDraftUser(1);
+    HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+    HTMLDialogElement.prototype.close = function close() { this.open = false; };
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+    setReauthDraftUser(null);
+  });
+
+  // spec:server-identity-authentication/reauthentication-is-required-for-destructive-actions/access-settings-changes-need-a-fresh-session
+  it("asks for the operator's identity when a rotation needs it, and issues nothing when they cancel", async () => {
+    vi.spyOn(api, "listServiceAccounts").mockResolvedValue([baseAccounts[0]]);
+    vi.spyOn(api, "rotateServiceAccount").mockRejectedValue(
+      new api.ReauthRequiredError({ authMethod: "oidc", reauthURL: "https://idp.example/reauth" }));
+    render(<ServiceAccounts />);
+    await screen.findByText("ci-pipeline");
+
+    fireEvent.click(screen.getByRole("button", { name: /rotate/i }));
+    expect(await screen.findByRole("heading", { name: "Confirm your identity" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Not saved: confirm your identity to make this change.")).toBeVisible();
+    expect(screen.queryByText("Save this secret now")).toBeNull();
+  });
+
+  it("puts back a new account being filled in before an identity provider sign-in, and creates nothing", async () => {
+    vi.spyOn(api, "listServiceAccounts").mockResolvedValue(baseAccounts);
+    const create = vi.spyOn(api, "createServiceAccount");
+    sessionStorage.setItem("rawtrail:reauth-draft:service-account-create", JSON.stringify({
+      savedAt: Date.now(), path: "/", userId: 1, value: { name: "iac-runner", role: "auditor", expiresInDays: "30" },
+    }));
+    render(<ServiceAccounts />);
+
+    expect(await screen.findByText(/Your unsaved changes were kept while you signed in again/)).toBeVisible();
+    expect(screen.getByLabelText("Name")).toHaveValue("iac-runner");
+    expect(screen.getByLabelText("Role")).toHaveValue("auditor");
+    expect(screen.getByLabelText("Expires in (days)")).toHaveValue(30);
+    expect(create).not.toHaveBeenCalled();
   });
 });

@@ -394,6 +394,59 @@ func TestAllow_StaleSession_ChallengedBeforeAppControlChange(t *testing.T) {
 	})
 }
 
+// spec:server-identity-authentication/reauthentication-is-required-for-destructive-actions/access-settings-changes-need-a-fresh-session
+//
+// The access settings decide who can act and where alerts go (issue #1575): a user's role or status, an invite, a service account,
+// a save of the sign-in settings and a webhook change each need a fresh sign-in. sso.manage and webhook.manage also gate reading
+// their pages, so only a request marked as a write is gated; the page still opens on a stale session.
+func TestAllow_StaleSession_ChallengedBeforeAccessChange(t *testing.T) {
+	t.Parallel()
+	e, _ := newEngine(t)
+	actor := func(fresh bool) *api.Actor {
+		return &api.Actor{Principal: api.UserPrincipal(1, ""), AuthMethod: "oidc", SessionFresh: fresh,
+			Roles: []api.RoleBinding{globalBinding("admin", "default")}}
+	}
+	writes := []struct {
+		action   api.Action
+		resource api.Resource
+	}{
+		{api.ActionUserManage, api.Resource{Type: "user"}},
+		{api.ActionUserInvite, api.Resource{Type: "user"}},
+		{api.ActionServiceAccountCreate, api.Resource{Type: "service_account"}},
+		{api.ActionServiceAccountRotate, api.Resource{Type: "service_account"}},
+		{api.ActionServiceAccountRevoke, api.Resource{Type: "service_account"}},
+		{api.ActionSSOManage, api.Resource{Type: "sso_config", Write: true}},
+		{api.ActionWebhookManage, api.Resource{Type: "webhook", Write: true}},
+	}
+	for _, tc := range writes {
+		t.Run(string(tc.action), func(t *testing.T) {
+			t.Parallel()
+			stale, err := e.Allow(api.WithActor(t.Context(), actor(false)), tc.action, tc.resource)
+			require.NoError(t, err)
+			assert.False(t, stale.Allow)
+			assert.Equal(t, api.ReasonReauthRequired, stale.Reason)
+			fresh, err := e.Allow(api.WithActor(t.Context(), actor(true)), tc.action, tc.resource)
+			require.NoError(t, err)
+			assert.True(t, fresh.Allow)
+		})
+	}
+
+	for _, read := range []struct {
+		action   api.Action
+		resource api.Resource
+	}{
+		{api.ActionSSOManage, api.Resource{Type: "sso_config"}},
+		{api.ActionWebhookManage, api.Resource{Type: "webhook"}},
+	} {
+		t.Run(string(read.action)+" read", func(t *testing.T) {
+			t.Parallel()
+			d, err := e.Allow(api.WithActor(t.Context(), actor(false)), read.action, read.resource)
+			require.NoError(t, err)
+			assert.True(t, d.Allow, "reading the page needs no fresh session")
+		})
+	}
+}
+
 // TestAllow_NilAuditDoesNotPanic guards the test-only path where a caller passes nil for the AuditRecorder. Production callers must
 // supply one; tests sometimes don't.
 func TestAllow_NilAuditDoesNotPanic(t *testing.T) {

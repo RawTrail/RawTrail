@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PermissionsContext } from "../../permissions-core";
 import * as api from "../../api";
 import { Users } from "./Users";
+import { persistReauthDrafts, setReauthDraftUser } from "../../reauthDraft";
 
 const baseUsers: api.AdminUser[] = [
   { id: 1, email: "alice@acme.com", role: "analyst", roles: ["analyst"], status: "active", is_breakglass: false },
@@ -185,5 +186,60 @@ describe("Users", () => {
     vi.spyOn(api, "listUsers").mockRejectedValue(new Error("boom"));
     renderUsers();
     expect(await screen.findByText(/Error: boom/)).toBeInTheDocument();
+  });
+});
+
+// A change to a user and an invite need a fresh sign-in (issue #1575).
+describe("Users and a fresh sign-in", () => {
+  const challenge = new api.ReauthRequiredError({ authMethod: "oidc", reauthURL: "https://idp.example/reauth" });
+
+  beforeEach(() => {
+    setReauthDraftUser(1);
+    HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+    HTMLDialogElement.prototype.close = function close() { this.open = false; };
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+    setReauthDraftUser(null);
+  });
+
+  // spec:server-identity-authentication/reauthentication-is-required-for-destructive-actions/access-settings-changes-need-a-fresh-session
+  it("asks for the operator's identity when a role change needs it, and says nothing was saved when they cancel", async () => {
+    vi.spyOn(api, "listUsers").mockResolvedValue([baseUsers[0]]);
+    vi.spyOn(api, "setUserRole").mockRejectedValue(challenge);
+    renderUsers();
+    await screen.findByText("alice@acme.com");
+
+    fireEvent.change(screen.getByLabelText("Role for alice@acme.com"), { target: { value: "senior_analyst" } });
+    expect(await screen.findByRole("heading", { name: "Confirm your identity" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Not saved: confirm your identity to make this change.")).toBeVisible();
+  });
+
+  it("puts back an invite being filled in before an identity provider sign-in, and sends nothing", async () => {
+    vi.spyOn(api, "listUsers").mockResolvedValue(baseUsers);
+    const create = vi.spyOn(api, "createUser");
+    sessionStorage.setItem("rawtrail:reauth-draft:users-invite",
+      JSON.stringify({ savedAt: Date.now(), path: "/", userId: 1, value: { email: "carol@acme.com", role: "senior_analyst" } }));
+    renderUsers();
+
+    expect(await screen.findByText(/Your unsaved changes were kept while you signed in again/)).toBeVisible();
+    expect(screen.getByLabelText("Email")).toHaveValue("carol@acme.com");
+    expect(screen.getByLabelText("Role")).toHaveValue("senior_analyst");
+    expect(create).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("rawtrail:reauth-draft:users-invite")).toBeNull();
+  });
+
+  it("keeps the invite being filled in when the page leaves for a sign-in", async () => {
+    vi.spyOn(api, "listUsers").mockResolvedValue(baseUsers);
+    renderUsers();
+    await screen.findByText("alice@acme.com");
+    fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "dave@acme.com" } });
+
+    expect(persistReauthDrafts()).toBe(true);
+    const saved = JSON.parse(sessionStorage.getItem("rawtrail:reauth-draft:users-invite") ?? "null") as { value: unknown } | null;
+    expect(saved?.value).toEqual({ email: "dave@acme.com", role: "analyst" });
   });
 });
