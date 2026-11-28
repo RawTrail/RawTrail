@@ -134,14 +134,26 @@ describe("SessionList", () => {
   });
 
   // spec:web-ui/sessions-list-tokens/a-session-lists-its-tokens
-  it("lists a session's tokens compactly, with the exact count on hover", async () => {
+  // spec:web-ui/sessions-list-tokens/cache-reads-are-named-apart-on-hover
+  it("lists a session's tokens compactly, with the exact count and its cache reads apart on hover", async () => {
     vi.spyOn(api, "listHosts").mockResolvedValue([]);
-    vi.spyOn(api, "listAgentSessions").mockResolvedValue({ rows: [session({ tokens: 1_234_567 })], total_matched: 1 });
+    vi.spyOn(api, "listAgentSessions").mockResolvedValue({
+      rows: [
+        session({ tokens: 1_234_567 }),
+        session({ agent_session_id: "s-cached", tokens: 2_000_000, cache_read_tokens: 1_212_000_000 }),
+      ],
+      total_matched: 2,
+    });
     renderList();
-    const row = (await screen.findByRole("link", { name: "claude-code" })).closest("tr");
-    const cell = row?.querySelectorAll("td")[7];
-    expect(cell).toHaveTextContent(/^1\.2M$/);
-    expect(cell).toHaveAttribute("title", `${(1_234_567).toLocaleString()} tokens`);
+    const rows = (await screen.findAllByRole("link", { name: "claude-code" })).map((l) => l.closest("tr"));
+    const plain = rows[0]?.querySelectorAll("td")[7];
+    expect(plain).toHaveTextContent(/^1\.2M$/);
+    expect(plain).toHaveAttribute("title", `${(1_234_567).toLocaleString()} tokens`);
+    // A long session's cache reads are hundreds of times its work, and stay out of the figure shown (issue #1578).
+    const cached = rows[1]?.querySelectorAll("td")[7];
+    expect(cached).toHaveTextContent(/^2M$/);
+    expect(cached).toHaveAttribute("title",
+      `${(2_000_000).toLocaleString()} tokens, plus ${(1_212_000_000).toLocaleString()} cache reads: the context re-read on each reply`);
   });
 
   // spec:web-ui/agent-prompt-search/only-an-operator-who-may-read-prompts-can-search-them

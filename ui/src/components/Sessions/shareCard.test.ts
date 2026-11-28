@@ -72,7 +72,7 @@ describe("shareCard", () => {
   it("shows what the log reports beside what ran, the files changed, program names and public domains, and nothing it may not", () => {
     const card = shareCard(input());
     expect(card).toEqual({
-      agent: "Claude Code", date: expect.any(String) as string, duration: "47 min", tokens: "3.1M", toolCalls: 1286, processes: 903,
+      agent: "Claude Code", date: expect.any(String) as string, duration: "47 min", tokens: "1.1M", toolCalls: 1286, processes: 903,
       filesChanged: 41, outsideProject: 4, temporary: 12, unrecorded: 0, domains: 2, domainsCut: false,
       programs: [{ name: "go", count: 132 }, { name: "git", count: 61 }, { name: "rg", count: 44 }, { name: "npm", count: 18 }],
       // The internal wiki and the .local name are not shown or counted, and neither is the address.
@@ -152,7 +152,7 @@ describe("caption and altText", () => {
       + "The credential guard stopped it reading my AWS credentials. Recorded with RawTrail.");
     // The date is written in the browser's locale, so it is matched loosely and everything around it exactly.
     const alt = altText(card);
-    expect(alt).toMatch(/^A summary card of a Claude Code session on .+, running 47 min, 3\.1M tokens: /);
+    expect(alt).toMatch(/^A summary card of a Claude Code session on .+, running 47 min, 1\.1M tokens: /);
     expect(alt.slice(alt.indexOf(": ") + 2)).toBe("What my AI agent did. 1,286 tool calls in its log, 903 processes ran. "
       + "41 files changed, 4 outside the project, 12 temporary files not counted. 2 domains contacted. "
       + "Programs it ran most: go (132), git (61), rg (44) and npm (18). "

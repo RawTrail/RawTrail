@@ -244,8 +244,8 @@ func (s *Store) fillSessionTokens(ctx context.Context, rows []api.AgentSessionSu
 		return
 	}
 	for k, ref := range refs {
-		if n, ok := tokens[ref]; ok {
-			rows[at[k]].Tokens = &n
+		if t, ok := tokens[ref]; ok {
+			rows[at[k]].Tokens, rows[at[k]].CacheReadTokens = &t.Tokens, &t.CacheRead
 		}
 	}
 }

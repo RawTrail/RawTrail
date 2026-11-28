@@ -126,7 +126,7 @@ describe("SessionSummary", () => {
     }
     expect(svg).toContain(">1 outside the project<");
     expect(svg).toContain(">2 temporary files not counted<");
-    expect(svg).toContain(">Ran for 42 min · 50k tokens<");
+    expect(svg).toContain(">Ran for 42 min · 2k tokens<");
     expect(svg).toContain(">git<");
     expect(svg).toContain(">Git hosts<");
     expect(svg).toContain(">The credential guard stopped it reading my SSH<");

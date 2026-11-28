@@ -6,6 +6,7 @@ import { SessionView } from "./SessionView";
 import * as api from "../../api";
 import { proc, realSession, SESSION, sessionCommands } from "../../test/agentSession";
 import { mockActivity, type ActivityFixture } from "../Activity/activityTestKit";
+import { formatNs } from "../Search/format";
 import type {
   AgentSessionSummary, AgentSessionTotals, AgentToolCall, Alert, ProcessNode, SessionCommandsResponse, SessionConversationResponse, TreeResponse,
 } from "../../types";
@@ -854,7 +855,8 @@ describe("SessionView commands from the server", () => {
   });
 
   // spec:web-ui/agent-session-header-usage/the-header-says-what-the-session-s-messages-used
-  it("says what the session's messages used, flagging bypass mode", async () => {
+  // spec:web-ui/agent-session-header-usage/cache-reads-are-shown-apart-from-the-tokens
+  it("says what the session's messages used, cache reads apart, flagging bypass mode", async () => {
     vi.spyOn(api, "listHosts").mockResolvedValue([]);
     vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(2) }));
     vi.spyOn(api, "getAgentSessionTotals").mockResolvedValue({
@@ -868,11 +870,39 @@ describe("SessionView commands from the server", () => {
     });
     renderView();
     expect(await screen.findByText("claude-opus-5-5")).toBeVisible();
-    expect(screen.getByText("50k tokens (40 in, 48k cache, 2k out)")).toBeVisible();
+    expect(screen.getByText("2k tokens (40 in, 0 cache write, 2k out)")).toBeVisible();
+    expect(screen.getByText("48k cache reads, the context re-read on each reply")).toBeVisible();
     expect(screen.getByText("Bypass permissions")).toHaveClass("badge--high");
     expect(screen.getByText("Bypass permissions").closest(".session-view__mode")).toHaveTextContent(/3 replies in 10 min/);
     expect(screen.getByText("Auto")).toHaveClass("badge--neutral");
     expect(screen.getByText("Auto").closest(".session-view__mode")).toHaveTextContent(/1 reply in under a minute/);
+  });
+
+  // spec:web-ui/agent-session-header-usage/a-transcript-older-than-the-agent-says-when-recording-began
+  it.each([
+    ["a transcript eleven days older than the first process", 11 * 24 * 3_600e9, true],
+    ["a first prompt five minutes before the first process", 5 * 60e9, false],
+  ])("says when recording began only for %s", async (_name, transcriptLeadNs, shown) => {
+    const firstProcessNs = 12 * 24 * 3_600e9;
+    vi.spyOn(api, "listHosts").mockResolvedValue([]);
+    vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(2) }));
+    vi.spyOn(api, "listAgentSessions").mockResolvedValue({ rows: [record({ first_seen_ns: firstProcessNs })], total_matched: 1 });
+    vi.spyOn(api, "getAgentSessionTotals").mockResolvedValue({
+      commands: 2, processes: 4, alerts: { total: 0, by_severity: {} }, tool_calls: { total: 0, by_tool: [] },
+      usage: {
+        models: [{ model: "claude-opus-5-5", messages: 2, input_tokens: 4, output_tokens: 20, cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0, thinking_tokens: 0 }],
+        modes: [{ mode: "auto", messages: 2, first_ns: firstProcessNs - transcriptLeadNs, last_ns: firstProcessNs + 60e9 }],
+      },
+    });
+    renderView();
+    expect(await screen.findByText("claude-opus-5-5")).toBeVisible();
+    const note = `Activity recorded since ${formatNs(firstProcessNs)}; prompts and usage since ${formatNs(firstProcessNs - transcriptLeadNs)}`;
+    if (shown) {
+      expect(await screen.findByText(note)).toBeVisible();
+    } else {
+      expect(screen.queryByText(/^Activity recorded since/)).toBeNull();
+    }
   });
 
   // spec:web-ui/agent-session-summary-tab/the-summary-is-the-first-view

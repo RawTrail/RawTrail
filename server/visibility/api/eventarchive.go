@@ -125,10 +125,10 @@ type EventArchive interface {
 	// session's (see AgentToolCalls) is that session's and is not counted. The filter's window and Limit are ignored.
 	AgentUsageTotals(ctx context.Context, filter AgentToolCallFilter, ownerUID int64) (AgentUsageTotals, error)
 
-	// AgentSessionTokens totals each listed session's tokens in one read (issue #1427): its input, cache-write, cache-read and output
-	// tokens over the messages AgentUsageTotals counts for it with the ref's owner, so a session's total agrees with its totals'. A
-	// session with no messages is absent from the result.
-	AgentSessionTokens(ctx context.Context, sessions []AgentSessionRef) (map[AgentSessionRef]int64, error)
+	// AgentSessionTokens totals each listed session's tokens in one read (issue #1427) over the messages AgentUsageTotals counts for
+	// it with the ref's owner, so a session's figures agree with its totals': its input, cache-write and output tokens, and its
+	// cache-read tokens apart (issue #1578). A session with no messages is absent from the result.
+	AgentSessionTokens(ctx context.Context, sessions []AgentSessionRef) (map[AgentSessionRef]SessionTokens, error)
 
 	// AgentToolCallCounts counts the calls AgentToolCalls would list for the filter, uncapped, by tool name (issue #1422), most used
 	// first and then by name. The filter's Limit is ignored.
@@ -502,6 +502,14 @@ type AgentSessionRef struct {
 	HostID    string
 	SessionID string
 	OwnerUID  int64
+}
+
+// SessionTokens is what one session's messages used, as the sessions list shows it (issue #1578). Tokens is the input, cache-write
+// and output tokens, the session's own work. CacheRead is apart because every message re-reads the whole cached context so far:
+// counted in, it was 99% of a long session's total and made the total read as wrong.
+type SessionTokens struct {
+	Tokens    int64
+	CacheRead int64
 }
 
 // AgentUsageTotals is what one AI agent session's messages used (issue #1427): its tokens by model, heaviest output first, and its

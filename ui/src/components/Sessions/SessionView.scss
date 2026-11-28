@@ -39,6 +39,12 @@
     gap: 0.25rem 1rem;
   }
 
+  // When recording began, for a session whose transcript reaches back before its first process (issue #1578), on its own line.
+  &__recorded {
+    color: $ui-black-75;
+    flex-basis: 100%;
+  }
+
   &__mode {
     align-items: center;
     display: inline-flex;
