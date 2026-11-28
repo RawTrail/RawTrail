@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../../api";
 import { SSOSettings } from "./SSOSettings";
+import { persistReauthDrafts, setReauthDraftUser } from "../../reauthDraft";
 
 const baseConfig: api.SSOConfig = {
   configured: true,
@@ -408,5 +409,66 @@ describe("SSOSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText(/invalid_issuer/)).toBeVisible();
     expect(screen.queryByText(/someone else changed these settings/i)).toBeNull();
+  });
+});
+
+// A save of the sign-in settings needs a fresh sign-in (issue #1575).
+describe("SSOSettings and a fresh sign-in", () => {
+  beforeEach(() => {
+    setReauthDraftUser(1);
+    HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+    HTMLDialogElement.prototype.close = function close() { this.open = false; };
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+    setReauthDraftUser(null);
+  });
+
+  // spec:server-identity-authentication/reauthentication-is-required-for-destructive-actions/access-settings-changes-need-a-fresh-session
+  it("asks for the operator's identity when a save needs it, and says nothing was saved when they cancel", async () => {
+    vi.spyOn(api, "getSSOConfig").mockResolvedValue(baseConfig);
+    vi.spyOn(api, "updateSSOConfig").mockRejectedValue(
+      new api.ReauthRequiredError({ authMethod: "oidc", reauthURL: "https://idp.example/reauth" }));
+    render(<SSOSettings />);
+    fireEvent.change(await screen.findByLabelText("Client ID"), { target: { value: "0oa-new-client" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByRole("heading", { name: "Confirm your identity" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Not saved: confirm your identity to save these settings.")).toBeVisible();
+  });
+
+  it("keeps the edits across an identity provider sign-in, but never the client secret", async () => {
+    vi.spyOn(api, "getSSOConfig").mockResolvedValue(baseConfig);
+    render(<SSOSettings />);
+    fireEvent.change(await screen.findByLabelText("Client ID"), { target: { value: "0oa-new-client" } });
+    fireEvent.change(screen.getByLabelText("Client secret"), { target: { value: "s3cret-never-stored" } });
+
+    expect(persistReauthDrafts()).toBe(true);
+    const stored = sessionStorage.getItem("rawtrail:reauth-draft:sso-settings") ?? "";
+    expect(stored).toContain("0oa-new-client");
+    expect(stored).not.toContain("s3cret-never-stored");
+    expect((JSON.parse(stored) as { value: { secretEntered: boolean; baseVersion: string } }).value)
+      .toMatchObject({ secretEntered: true, baseVersion: "4.7" });
+  });
+
+  it("puts the edits back after the sign-in, says the secret must be entered again, and saves nothing", async () => {
+    vi.spyOn(api, "getSSOConfig").mockResolvedValue(baseConfig);
+    const update = vi.spyOn(api, "updateSSOConfig");
+    sessionStorage.setItem("rawtrail:reauth-draft:sso-settings", JSON.stringify({
+      savedAt: Date.now(), path: "/", userId: 1, value: {
+        form: { issuer: "https://acme.okta.com", clientID: "0oa-new-client", externalURL: "https://edr.acme.com",
+          defaultRole: "analyst", groupsClaim: "", groupRoles: [], requestGroupsScope: false },
+        secretEntered: true, baseVersion: "4.7",
+      },
+    }));
+    render(<SSOSettings />);
+
+    expect(await screen.findByText(/Your unsaved changes were kept while you signed in again/)).toBeVisible();
+    expect(screen.getByLabelText("Client ID")).toHaveValue("0oa-new-client");
+    expect(screen.getByText(/The new client secret was not kept/)).toBeVisible();
+    expect(screen.getByLabelText("Client secret")).toHaveValue("");
+    expect(update).not.toHaveBeenCalled();
   });
 });

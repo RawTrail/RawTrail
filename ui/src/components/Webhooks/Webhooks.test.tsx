@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../../api";
 import { Webhooks } from "./Webhooks";
+import { persistReauthDrafts, setReauthDraftUser } from "../../reauthDraft";
 
 const dest: api.WebhookDestination = {
   id: 1,
@@ -317,5 +318,60 @@ describe("Webhooks", () => {
     await screen.findByText("pd");
     fireEvent.click(screen.getByRole("button", { name: "Deliveries" }));
     expect(await screen.findByText("delivery boom")).toBeInTheDocument();
+  });
+});
+
+// Adding, editing and deleting a webhook need a fresh sign-in (issue #1575): a webhook decides where alerts go.
+describe("Webhooks and a fresh sign-in", () => {
+  beforeEach(() => {
+    setReauthDraftUser(1);
+    HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+    HTMLDialogElement.prototype.close = function close() { this.open = false; };
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+    setReauthDraftUser(null);
+  });
+
+  function fill() {
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "pager" } });
+    fireEvent.change(screen.getByLabelText("URL"), { target: { value: "https://hooks.example.com/edr" } });
+    fireEvent.change(screen.getByLabelText("Signing secret"), { target: { value: "never-in-storage" } });
+  }
+
+  // spec:server-identity-authentication/reauthentication-is-required-for-destructive-actions/access-settings-changes-need-a-fresh-session
+  it("asks for the operator's identity when adding a destination needs it, and says nothing was saved when they cancel", async () => {
+    vi.spyOn(api, "listWebhooks").mockResolvedValue([]);
+    vi.spyOn(api, "createWebhook").mockRejectedValue(
+      new api.ReauthRequiredError({ authMethod: "oidc", reauthURL: "https://idp.example/reauth" }));
+    render(<Webhooks />);
+    await screen.findByRole("button", { name: "Add destination" });
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Add destination" }));
+
+    expect(await screen.findByRole("heading", { name: "Confirm your identity" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Not saved: confirm your identity to save this webhook.")).toBeVisible();
+  });
+
+  it("keeps the form across an identity provider sign-in without the signing secret, and says to enter it again", async () => {
+    vi.spyOn(api, "listWebhooks").mockResolvedValue([]);
+    const first = render(<Webhooks />);
+    await screen.findByRole("button", { name: "Add destination" });
+    fill();
+    expect(persistReauthDrafts()).toBe(true);
+    const stored = sessionStorage.getItem("rawtrail:reauth-draft:webhook-form") ?? "";
+    expect(stored).toContain("hooks.example.com");
+    expect(stored).not.toContain("never-in-storage");
+    first.unmount();
+
+    const create = vi.spyOn(api, "createWebhook");
+    render(<Webhooks />);
+    expect(await screen.findByText(/Your unsaved changes were kept while you signed in again/)).toBeVisible();
+    expect(screen.getByLabelText("URL")).toHaveValue("https://hooks.example.com/edr");
+    expect(screen.getByLabelText("Signing secret")).toHaveValue("");
+    expect(screen.getByText(/The signing secret was not kept/)).toBeVisible();
+    expect(create).not.toHaveBeenCalled();
   });
 });

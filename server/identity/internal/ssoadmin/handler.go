@@ -183,7 +183,8 @@ type updateRequest struct {
 
 func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if !api.HTTPGate(ctx, w, h.authz, h.logger, api.ActionSSOManage, api.Resource{Type: "sso_config"}) {
+	// A save changes who can sign in and with what role, so it needs a fresh sign-in (issue #1575); reading and testing do not.
+	if !api.HTTPGate(ctx, w, h.authz, h.logger, api.ActionSSOManage, api.Resource{Type: "sso_config", Write: true}) {
 		return
 	}
 	req, ok := decodeJSON[updateRequest](ctx, h.logger, w, r)

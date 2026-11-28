@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
-import { listServiceAccounts, createServiceAccount, rotateServiceAccount, revokeServiceAccount, type ServiceAccount } from "../../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  listServiceAccounts, createServiceAccount, ReauthRequiredError, rotateServiceAccount, revokeServiceAccount, type ServiceAccount,
+} from "../../api";
+import { useReauthDraft } from "../../hooks/useReauthDraft";
+import { useReauthRetry } from "../../hooks/useReauthRetry";
+import { ReauthModal } from "../ReauthModal";
+import { ReauthDraftNotice } from "../ReauthDraftNotice";
 import { PageHeader } from "../ui/PageHeader";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
@@ -72,6 +78,26 @@ function expiresSoon(sa: ServiceAccount): boolean {
   return sa.status === "active" && ms > 0 && ms <= EXPIRING_SOON_DAYS * MS_PER_DAY;
 }
 
+// CreateUnsaved is the new service account form's unsaved work, kept across an identity provider sign-in (issue #1575). It holds
+// no secret: the secret is issued only once the account is created.
+interface CreateUnsaved {
+  readonly name: string;
+  readonly role: string;
+  readonly expiresInDays: string;
+}
+
+// parseCreateUnsaved takes back saved form work only when it is this form's shape and names a role the form offers.
+function parseCreateUnsaved(raw: unknown): CreateUnsaved | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { name, role, expiresInDays } = raw as Record<string, unknown>;
+  if (typeof name !== "string" || typeof role !== "string" || typeof expiresInDays !== "string") return undefined;
+  if (!ROLES.some((r) => r.value === role)) return undefined;
+  return { name, role, expiresInDays };
+}
+
+// NOT_SAVED is what a change says when the operator cancels the fresh sign-in it needed.
+const NOT_SAVED = "Not saved: confirm your identity to make this change.";
+
 // IssuedSecret is the one-time credential shown after a create or rotate; it is never retrievable again. expiresAt is shown with it,
 // because storing the secret is when an operator sets the reminder to rotate it.
 interface IssuedSecret {
@@ -96,6 +122,30 @@ export function ServiceAccounts() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyID, setBusyID] = useState<number | null>(null);
   const [confirmRevokeID, setConfirmRevokeID] = useState<number | null>(null);
+
+  // Creating, rotating and revoking need a fresh sign-in (issue #1575): each goes through the reauth prompt, and is run again once the
+  // operator confirms their identity in place. An identity provider sign-in leaves the page, so the new account form keeps its work.
+  const { call: runWithReauth, modal: reauthModal } = useReauthRetry(useCallback((change: () => Promise<unknown>) => change(), []));
+  // withReauth runs one change through the prompt and hands back what that change resolves to: the hook runs exactly the change it is
+  // given, so its result is the change's.
+  const withReauth = useCallback(<T,>(change: () => Promise<T>) => runWithReauth(change) as Promise<T>, [runWithReauth]);
+  const createUnsaved: CreateUnsaved | null =
+    showCreate && (name !== "" || role !== ROLES[0].value || expiresInDays !== "") ? { name, role, expiresInDays } : null;
+  const { restored, consume } = useReauthDraft<CreateUnsaved>("service-account-create", createUnsaved, parseCreateUnsaved);
+  const restoredOnMount = useRef(restored);
+  const [createRestored, setCreateRestored] = useState(false);
+  useEffect(() => {
+    const kept = restoredOnMount.current;
+    if (kept === undefined) return;
+    // Applied once, after mount, so a render React replays does not fill the form twice.
+    restoredOnMount.current = undefined;
+    setShowCreate(true);
+    setName(kept.name);
+    setRole(kept.role);
+    setExpiresInDays(kept.expiresInDays);
+    setCreateRestored(true);
+    consume();
+  }, [consume]);
 
   function reload(): void {
     listServiceAccounts()
@@ -146,19 +196,21 @@ export function ServiceAccounts() {
     setCreating(true);
     setFormError(null);
     try {
-      const created = await createServiceAccount({
+      const created = await withReauth(() => createServiceAccount({
         name: trimmed,
         role,
         ...(days === undefined ? {} : { expires_in_days: days }),
-      });
+      }));
       setIssued({ name: created.name, clientID: created.client_id, secret: created.secret, expiresAt: created.expires_at });
       setName("");
       setExpiresInDays("");
       setRole(ROLES[0].value);
       setShowCreate(false);
+      setCreateRestored(false);
       reload();
     } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : "Failed to create service account.");
+      if (err instanceof ReauthRequiredError) setFormError(NOT_SAVED);
+      else setFormError(err instanceof Error ? err.message : "Failed to create service account.");
     } finally {
       setCreating(false);
     }
@@ -168,11 +220,12 @@ export function ServiceAccounts() {
     setBusyID(sa.id);
     setActionError(null);
     try {
-      const rotated = await rotateServiceAccount(sa.id);
+      const rotated = await withReauth(() => rotateServiceAccount(sa.id));
       setIssued({ name: sa.name, clientID: sa.client_id, secret: rotated.secret, expiresAt: rotated.expires_at });
       reload();
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to rotate secret.");
+      if (err instanceof ReauthRequiredError) setActionError(NOT_SAVED);
+      else setActionError(err instanceof Error ? err.message : "Failed to rotate secret.");
     } finally {
       setBusyID(null);
     }
@@ -182,11 +235,12 @@ export function ServiceAccounts() {
     setBusyID(sa.id);
     setActionError(null);
     try {
-      await revokeServiceAccount(sa.id);
+      await withReauth(() => revokeServiceAccount(sa.id));
       setConfirmRevokeID(null);
       reload();
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to revoke service account.");
+      if (err instanceof ReauthRequiredError) setActionError(NOT_SAVED);
+      else setActionError(err instanceof Error ? err.message : "Failed to revoke service account.");
     } finally {
       setBusyID(null);
     }
@@ -259,6 +313,7 @@ export function ServiceAccounts() {
       {showCreate && (
         <Card padding="large">
           <h2 className="service-accounts__card-title">New service account</h2>
+          {createRestored && <ReauthDraftNotice />}
           <div className="service-accounts__form">
             <Input
               id="sa-name"
@@ -324,6 +379,7 @@ export function ServiceAccounts() {
               disabled={creating}
               onClick={() => {
                 setShowCreate(false);
+                setCreateRestored(false);
                 setFormError(null);
               }}
             >
@@ -333,6 +389,7 @@ export function ServiceAccounts() {
         </Card>
       )}
 
+      <ReauthModal {...reauthModal} />
       {actionError !== null && (
         <div className="service-accounts__error" role="alert">
           {actionError}

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ReauthRequiredError,
   listWebhooks,
   createWebhook,
   updateWebhook,
@@ -15,6 +16,10 @@ import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { Input, Select } from "../ui/Input";
 import { Badge } from "../ui/Badge";
+import { useReauthDraft } from "../../hooks/useReauthDraft";
+import { useReauthRetry } from "../../hooks/useReauthRetry";
+import { ReauthModal } from "../ReauthModal";
+import { ReauthDraftNotice } from "../ReauthDraftNotice";
 import "./Webhooks.scss";
 
 const EVENT_CREATED = "alert.created";
@@ -66,6 +71,33 @@ function toForm(d: WebhookDestination): FormState {
   };
 }
 
+// WebhookUnsaved is the form's unsaved work, kept across an identity provider sign-in (issue #1575): every field but the signing
+// secret, which never goes into browser storage, and whether one was being entered.
+interface WebhookUnsaved {
+  readonly form: Omit<FormState, "secret">;
+  readonly secretEntered: boolean;
+}
+
+// withoutSecret is a form as it may be stored, and compared: the secret is write-only and never kept.
+function withoutSecret(f: FormState): Omit<FormState, "secret"> {
+  return {
+    editingId: f.editingId, name: f.name, url: f.url, onCreated: f.onCreated, onStatusChanged: f.onStatusChanged,
+    onHealthEpisodeOpened: f.onHealthEpisodeOpened, minSeverity: f.minSeverity, enabled: f.enabled,
+  };
+}
+
+// parseWebhookUnsaved takes back saved work only when it is this form's shape.
+function parseWebhookUnsaved(raw: unknown): WebhookUnsaved | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { form, secretEntered } = raw as Record<string, unknown>;
+  if (typeof secretEntered !== "boolean" || typeof form !== "object" || form === null) return undefined;
+  const f = form as Record<string, unknown>;
+  const ok = (f.editingId === null || typeof f.editingId === "number") && typeof f.name === "string" && typeof f.url === "string" &&
+    typeof f.onCreated === "boolean" && typeof f.onStatusChanged === "boolean" && typeof f.onHealthEpisodeOpened === "boolean" &&
+    typeof f.minSeverity === "string" && SEVERITIES.includes(f.minSeverity) && typeof f.enabled === "boolean";
+  return ok ? { form: form as Omit<FormState, "secret">, secretEntered } : undefined;
+}
+
 function isHTTPSURL(raw: string): boolean {
   try {
     const u = new URL(raw.trim());
@@ -87,6 +119,27 @@ export function Webhooks() {
 
   const [deliveries, setDeliveries] = useState<{ id: number; rows: WebhookDelivery[] } | null>(null);
   const [testResult, setTestResult] = useState<{ id: number; ok: boolean; message: string } | null>(null);
+
+  // Adding, editing and deleting a destination need a fresh sign-in (issue #1575): a webhook decides where alerts go. Each goes
+  // through the reauth prompt and is run again once the operator confirms their identity in place; an identity provider sign-in
+  // leaves the page, so the form is kept across it, all but the signing secret.
+  const { call: runWithReauth, modal: reauthModal } = useReauthRetry(useCallback((change: () => Promise<unknown>) => change(), []));
+  const unsaved: WebhookUnsaved | null =
+    JSON.stringify(withoutSecret(form)) !== JSON.stringify(withoutSecret(emptyForm())) || form.secret.trim() !== ""
+      ? { form: withoutSecret(form), secretEntered: form.secret.trim() !== "" }
+      : null;
+  const { restored, consume } = useReauthDraft<WebhookUnsaved>("webhook-form", unsaved, parseWebhookUnsaved);
+  const restoredOnMount = useRef(restored);
+  const [draftRestored, setDraftRestored] = useState<{ secretEntered: boolean } | null>(null);
+  useEffect(() => {
+    const kept = restoredOnMount.current;
+    if (kept === undefined) return;
+    // Applied once, after mount, so a render React replays does not fill the form twice.
+    restoredOnMount.current = undefined;
+    setForm({ ...kept.form, secret: "" });
+    setDraftRestored({ secretEntered: kept.secretEntered });
+    consume();
+  }, [consume]);
 
   // refresh reloads the list and handles its own error, so a reload failure after a successful create/update/delete surfaces as a
   // load error rather than being caught by the caller's try/catch and misreported as a save/delete failure (Copilot, Qodo).
@@ -152,14 +205,16 @@ export function Webhooks() {
       enabled: form.enabled,
       ...(secret === "" ? {} : { secret }),
     };
+    const editingId = form.editingId;
     try {
-      if (form.editingId === null) await createWebhook(body);
-      else await updateWebhook(form.editingId, body);
+      await runWithReauth(() => (editingId === null ? createWebhook(body) : updateWebhook(editingId, body)));
       setForm(emptyForm());
+      setDraftRestored(null);
       setSaved(true);
       await refresh();
     } catch (err: unknown) {
-      setSaveError(err instanceof Error ? err.message : "Failed to save webhook.");
+      if (err instanceof ReauthRequiredError) setSaveError("Not saved: confirm your identity to save this webhook.");
+      else setSaveError(err instanceof Error ? err.message : "Failed to save webhook.");
     } finally {
       setSaving(false);
     }
@@ -168,12 +223,13 @@ export function Webhooks() {
   async function handleDelete(id: number) {
     if (!globalThis.confirm("Delete this webhook destination? Queued deliveries to it are discarded.")) return;
     try {
-      await deleteWebhook(id);
+      await runWithReauth(() => deleteWebhook(id));
       if (deliveries?.id === id) setDeliveries(null);
       if (form.editingId === id) setForm(emptyForm());
       await refresh();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to delete webhook.");
+      if (err instanceof ReauthRequiredError) setSaveError("Not deleted: confirm your identity to delete this webhook.");
+      else setError(err instanceof Error ? err.message : "Failed to delete webhook.");
     }
   }
 
@@ -207,8 +263,15 @@ export function Webhooks() {
         </div>
       )}
 
+      <ReauthModal {...reauthModal} />
       <Card padding="large">
         <h3>{form.editingId === null ? "Add destination" : "Edit destination"}</h3>
+        {draftRestored !== null && <ReauthDraftNotice />}
+        {draftRestored?.secretEntered && (
+          <p className="webhooks__save-error" role="status">
+            The signing secret was not kept, since it is never stored in the browser: enter it again before saving.
+          </p>
+        )}
         <Input id="wh-name" label="Name" value={form.name} onChange={(e) => { update("name", e.target.value); }} />
         <Input
           id="wh-url"
@@ -266,6 +329,7 @@ export function Webhooks() {
               variant="inverse"
               onClick={() => {
                 setForm(emptyForm());
+                setDraftRestored(null);
                 setSaved(false);
               }}
             >

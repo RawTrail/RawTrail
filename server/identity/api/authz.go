@@ -173,6 +173,10 @@ type Resource struct {
 	// requires actor.session_fresh; lower severities pass through. Empty string for non-alert resources, and `omitempty` keeps OPA's
 	// input.resource map from carrying a meaningless field for them.
 	Severity string `json:"severity,omitempty"`
+	// Write marks a request that changes the resource, for an action that gates reading it too (issue #1575): sso.manage and
+	// webhook.manage cover their settings pages' reads as well as their saves, and only a save needs a fresh sign-in. False, and
+	// left out of OPA's input, for a read.
+	Write bool `json:"write,omitempty"`
 }
 
 // Decision is the chokepoint's response. Reason is the policy-supplied
