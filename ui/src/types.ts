@@ -412,7 +412,8 @@ export interface SessionCommandsResponse {
 export interface AgentSessionTotals {
   commands: number;
   processes: number;
-  alerts: { total: number; by_severity: Record<string, number> };
+  // alerts counts the session's alerts, not monitor records: in all, by severity, and by rule rarest first (issue #1572).
+  alerts: { total: number; by_severity: Record<string, number>; by_rule?: AlertRuleCount[] };
   tool_calls: { total: number; by_tool: { tool: string; count: number }[] };
   // usage is the tokens the session's messages used by model, and its messages by permission mode (issue #1427).
   usage?: AgentUsageTotals;
@@ -450,6 +451,17 @@ export interface DomainActivity {
   lookups: number;
   connections: number;
   new: boolean;
+}
+
+// AlertRuleCount is one rule's alerts in a session, counted by the server: how many, the rule's title, the highest severity among
+// them, and when the first and the latest were raised (RFC 3339).
+export interface AlertRuleCount {
+  rule_id: string;
+  title: string;
+  count: number;
+  severity: string;
+  first_at: string;
+  last_at: string;
 }
 
 // AgentUsageTotals is what a session's messages used: tokens by model, heaviest output first, and messages by the permission mode in

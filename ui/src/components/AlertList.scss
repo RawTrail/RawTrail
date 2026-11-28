@@ -66,4 +66,9 @@
     font-size: $xx-small;
     margin-top: 2px;
   }
+
+  // What a link scoped the list to (issue #1572), with the way back to every alert.
+  &__scope {
+    margin: 0 0 0.75rem;
+  }
 }

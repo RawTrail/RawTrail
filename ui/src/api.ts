@@ -429,6 +429,8 @@ export interface SessionCommandsQuery {
   limit?: number;
   // command reads that one command of the session whole, by its key (issue #1443).
   command?: string;
+  // process reads the one command that started that process, whole, by the process's row id (issue #1572).
+  process?: number;
 }
 
 // getSessionCommands reads one page of the commands an AI agent session ran, as the server groups them and pairs each with the tool
@@ -454,6 +456,7 @@ function sessionPagePath(hostId: string, sessionId: string, leaf: string, page: 
   if (page.q) query.set("q", page.q);
   if (page.limit !== undefined) query.set("limit", String(page.limit));
   if (page.command) query.set("command", page.command);
+  if (page.process) query.set("process", String(page.process));
   const qs = queryString(query);
   return `/hosts/${encodeURIComponent(hostId)}/agent-sessions/${encodeURIComponent(sessionId)}/${leaf}${qs ? `?${qs}` : ""}`;
 }

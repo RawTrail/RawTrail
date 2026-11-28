@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AgentSessionDigest, AgentSessionTotals, Alert, HostDetail } from "../../types";
 import * as api from "../../api";
+import { MemoryRouter } from "react-router";
+
 import { SessionSummary } from "./SessionSummary";
 import { sharePng } from "./shareImage";
 import { labelled } from "../../test/svgText";
@@ -76,8 +78,10 @@ function stoppedRead(): Alert {
 
 function renderSummary(read: AgentSessionTotals | undefined, { onAlerts = vi.fn(), alerts = [] as Alert[] } = {}) {
   render(
-    <SessionSummary hostId="host-1" alerts={alerts} totals={read} agent="claude-code 2.1.0" project="/Users/dev/app" firstNs={0}
-      lastNs={42 * MINUTE_NS} onAlerts={onAlerts} />,
+    <MemoryRouter>
+      <SessionSummary hostId="host-1" sessionId="s-1" alerts={alerts} totals={read} agent="claude-code 2.1.0" project="/Users/dev/app"
+        firstNs={0} lastNs={42 * MINUTE_NS} onAlerts={onAlerts} />
+    </MemoryRouter>,
   );
   return onAlerts;
 }
@@ -190,7 +194,7 @@ describe("SessionSummary", () => {
     vi.spyOn(api, "getHostDetail").mockImplementation((id) => id === "host-1" ? Promise.resolve(host("devs-mbp"))
       : new Promise(() => undefined));
     const summary = (hostId: string) => (
-      <SessionSummary hostId={hostId} alerts={[]} totals={busy()} agent="claude-code 2.1.0" project="/Users/dev/app" firstNs={0}
+      <SessionSummary hostId={hostId} sessionId="s-1" alerts={[]} totals={busy()} agent="claude-code 2.1.0" project="/Users/dev/app" firstNs={0}
         lastNs={42 * MINUTE_NS} onAlerts={vi.fn()} />
     );
     const { rerender } = render(summary("host-1"));
@@ -206,6 +210,23 @@ describe("SessionSummary", () => {
     expect(screen.getByText(/^2 alerts were raised in this session\./)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "See them in the Timeline" }));
     expect(onAlerts).toHaveBeenCalledOnce();
+  });
+
+  // spec:web-ui/the-summary-lists-a-session-s-alerts-by-rule/a-session-s-alerts-are-listed-by-rule
+  it("lists the session's alerts by rule under their count, the rare rule first", async () => {
+    const read = busy();
+    read.alerts.by_rule = [
+      { rule_id: "agent_credential_read", title: "AI agent read a credential file", count: 2, severity: "critical",
+        first_at: "2026-11-16T10:00:00Z", last_at: "2026-11-16T11:00:00Z" },
+      { rule_id: "suspicious_exec", title: "Suspicious exec", count: 1772, severity: "high",
+        first_at: "2026-11-16T10:00:00Z", last_at: "2026-11-20T14:00:00Z" },
+    ];
+    renderSummary(read);
+    await card();
+    const alerts = screen.getByRole("region", { name: "Alerts" });
+    const rows = within(alerts).getAllByRole("listitem");
+    expect(within(rows[0]).getByText("AI agent read a credential file")).toBeVisible();
+    expect(within(rows[1]).getByText("Suspicious exec")).toBeVisible();
   });
 
   // spec:web-ui/agent-session-summary-tab/an-empty-session-reads-as-empty

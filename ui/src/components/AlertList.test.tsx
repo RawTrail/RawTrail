@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter } from "react-router";
 import { AlertList } from "./AlertList";
 import * as api from "../api";
 import type { Alert, HostSummary } from "../types";
@@ -49,6 +49,46 @@ describe("AlertList source filter", () => {
     vi.spyOn(api, "listAlerts");
     // Every AlertList render now calls useHostNames(), which fetches /hosts; stub it so these suites stay isolated from the real API.
     vi.spyOn(api, "listHosts").mockResolvedValue([]);
+  });
+
+  // spec:web-ui/the-summary-lists-a-session-s-alerts-by-rule/the-alerts-page-takes-a-session-scope-from-its-link
+  it("scopes the list to the host, session and rule its link names, in the status it names, and offers every alert", async () => {
+    const spy = (api.listAlerts as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([makeAlert({ id: 1, title: "scoped alert" })]);
+    vi.spyOn(api, "listHosts").mockResolvedValue([{ host_id: "H1", hostname: "mac-a.local" } as HostSummary]);
+    render(
+      <MemoryRouter initialEntries={["/alerts?host_id=H1&agent_session=c1e9bc85-6b63-4a1b&status=&rule_id=suspicious_exec"]}>
+        <AlertList />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("scoped alert")).toBeVisible();
+    expect(spy).toHaveBeenCalledWith({
+      status: undefined, severity: undefined, source: undefined, host_id: "H1", agent_session: "c1e9bc85-6b63-4a1b", rule_id: "suspicious_exec",
+      limit: 1000,
+    });
+    expect(await screen.findByText("Showing alerts raised by suspicious_exec in session c1e9bc85 on mac-a.local.", { exact: false }))
+      .toBeVisible();
+    expect(screen.getByRole("link", { name: "Show every alert" })).toHaveAttribute("href", "/alerts");
+  });
+
+  it("says when a scoped list stops at its limit", async () => {
+    (api.listAlerts as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
+      Array.from({ length: 1000 }, (_, i) => makeAlert({ id: i + 1, title: `alert ${String(i)}` })));
+    render(<MemoryRouter initialEntries={["/alerts?host_id=H1&agent_session=s1&status="]}><AlertList /></MemoryRouter>);
+    expect(await screen.findByText("The latest 1,000 are listed; older ones are not.")).toBeVisible();
+  });
+
+  it("applies the status of a link followed while the page is open", async () => {
+    const spy = (api.listAlerts as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={["/alerts?status=resolved"]}>
+        <AlertList />
+        <Link to="/alerts?status=">every status</Link>
+      </MemoryRouter>,
+    );
+    await waitFor(() => { expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ status: "resolved" })); });
+    fireEvent.click(screen.getByRole("link", { name: "every status" }));
+    await waitFor(() => { expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ status: undefined })); });
+    expect(screen.getByLabelText("Status:")).toHaveValue("");
   });
 
   it("renders the source column with the readable label, not the wire value", async () => {

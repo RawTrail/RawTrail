@@ -1,10 +1,12 @@
 package mysql
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -84,33 +86,60 @@ func (s *Store) GetAgentSession(ctx context.Context, hostID, sessionID string) (
 	return &rows[0], nil
 }
 
-// AgentSessionCounts counts one session's retained processes and the alerts raised on them by severity (issue #1422), as the sessions
-// list counts them, both served by idx_processes_host_agent_session_fork.
+// AgentSessionCounts counts one session's retained processes and the alerts raised on them by severity (issue #1422) and by rule
+// (issue #1572), as the sessions list counts them, both served by idx_processes_host_agent_session_fork. The counts are the server's,
+// not a capped read of the alerts, so a session with thousands of alerts still reports every rule's true count.
 func (s *Store) AgentSessionCounts(ctx context.Context, hostID, sessionID string) (api.AgentSessionCounts, error) {
-	out := api.AgentSessionCounts{AlertsBySeverity: map[string]int64{}}
+	out := api.AgentSessionCounts{AlertsBySeverity: map[string]int64{}, AlertsByRule: []api.AlertRuleCount{}}
 	if err := s.db.GetContext(ctx, &out.Processes,
 		`SELECT COUNT(*) FROM processes WHERE host_id = ? AND agent_session_id = ?`, hostID, sessionID); err != nil {
 		return api.AgentSessionCounts{}, fmt.Errorf("count session processes: %w", err)
 	}
-	var bySeverity []struct {
-		Severity string `db:"severity"`
-		N        int64  `db:"n"`
+	var groups []struct {
+		RuleID   string    `db:"rule_id"`
+		Severity string    `db:"severity"`
+		Title    string    `db:"title"`
+		N        int64     `db:"n"`
+		FirstAt  time.Time `db:"first_at"`
+		LastAt   time.Time `db:"last_at"`
 	}
 	// An alert's session is its own when it carries one (issue #1589), and its process's otherwise: two indexed reads, kept apart so
 	// neither has to scan the host's alerts.
-	if err := s.db.SelectContext(ctx, &bySeverity, `
-		SELECT severity, COUNT(*) AS n FROM (
-			SELECT a.severity FROM alerts a WHERE a.host_id = ? AND a.agent_session_id = ? AND a.disposition = ?
+	if err := s.db.SelectContext(ctx, &groups, `
+		SELECT rule_id, severity, MAX(title) AS title, COUNT(*) AS n, MIN(created_at) AS first_at, MAX(created_at) AS last_at FROM (
+			SELECT a.rule_id, a.severity, a.title, a.created_at FROM alerts a
+			WHERE a.host_id = ? AND a.agent_session_id = ? AND a.disposition = ?
 			UNION ALL
-			SELECT a.severity FROM alerts a JOIN processes p ON p.id = a.process_id
+			SELECT a.rule_id, a.severity, a.title, a.created_at FROM alerts a JOIN processes p ON p.id = a.process_id
 			WHERE p.host_id = ? AND p.agent_session_id = ? AND a.disposition = ? AND a.agent_session_id IS NULL
 		) AS session_alerts
-		GROUP BY severity`, hostID, sessionID, api.AlertDispositionAlert, hostID, sessionID, api.AlertDispositionAlert); err != nil {
-		return api.AgentSessionCounts{}, fmt.Errorf("count session alerts by severity: %w", err)
+		GROUP BY rule_id, severity`, hostID, sessionID, api.AlertDispositionAlert, hostID, sessionID, api.AlertDispositionAlert); err != nil {
+		return api.AgentSessionCounts{}, fmt.Errorf("count session alerts by rule: %w", err)
 	}
-	for _, c := range bySeverity {
-		out.AlertsBySeverity[c.Severity] = c.N
+	byRule := map[string]*api.AlertRuleCount{}
+	for _, g := range groups {
+		out.AlertsBySeverity[g.Severity] += g.N
+		r, ok := byRule[g.RuleID]
+		if !ok {
+			r = &api.AlertRuleCount{RuleID: g.RuleID, Title: g.Title, Severity: g.Severity, FirstAt: g.FirstAt.UTC(), LastAt: g.LastAt.UTC()}
+			byRule[g.RuleID] = r
+		} else if api.RiskOf(g.Severity) > api.RiskOf(r.Severity) {
+			r.Severity = g.Severity
+		}
+		r.Count += g.N
+		if g.FirstAt.Before(r.FirstAt) {
+			r.FirstAt = g.FirstAt.UTC()
+		}
+		if g.LastAt.After(r.LastAt) {
+			r.LastAt, r.Title = g.LastAt.UTC(), g.Title
+		}
 	}
+	for _, r := range byRule {
+		out.AlertsByRule = append(out.AlertsByRule, *r)
+	}
+	slices.SortFunc(out.AlertsByRule, func(a, b api.AlertRuleCount) int {
+		return cmp.Or(cmp.Compare(a.Count, b.Count), cmp.Compare(api.RiskOf(b.Severity), api.RiskOf(a.Severity)), cmp.Compare(a.RuleID, b.RuleID))
+	})
 	return out, nil
 }
 

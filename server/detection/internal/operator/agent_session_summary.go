@@ -41,10 +41,11 @@ type agentSessionSummaryResponse struct {
 	Digest sessionDigest `json:"digest"`
 }
 
-// alertTotals counts alerts, not monitor records, in all and by severity.
+// alertTotals counts alerts, not monitor records, in all, by severity, and by rule (issue #1572), rarest rule first.
 type alertTotals struct {
-	Total      int64            `json:"total"`
-	BySeverity map[string]int64 `json:"by_severity"`
+	Total      int64                `json:"total"`
+	BySeverity map[string]int64     `json:"by_severity"`
+	ByRule     []api.AlertRuleCount `json:"by_rule"`
 }
 
 // toolCallTotals counts the tool calls the session recorded, in all and by tool, most used first.
@@ -96,7 +97,7 @@ func (h *Handler) sessionSummary(ctx context.Context, session *api.AgentSessionS
 	out := agentSessionSummaryResponse{
 		Commands:  len(scoped.commands),
 		Processes: counts.Processes,
-		Alerts:    alertTotals{BySeverity: counts.AlertsBySeverity},
+		Alerts:    alertTotals{BySeverity: counts.AlertsBySeverity, ByRule: counts.AlertsByRule},
 		ToolCalls: toolCallTotals{ByTool: tools},
 		Activity:  scoped.digest.Totals,
 		Scope:     scoped.scope,

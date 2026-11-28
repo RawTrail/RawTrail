@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import "./SessionView.scss";
 import {
   getAgentSessionLineage, getAgentSessionTotals, getProcessDetail, getSessionCommands, getSessionConversation, getSessionTree, listAgentSessions, listAlerts, searchSessionProcesses,
@@ -300,12 +300,22 @@ export function SessionView() {
   // not, every process it ran as one tree (issue #1335), or the totals of what it touched (issue #1285). A session opens on its summary,
   // including one reached from another session's lineage, so the lens chosen is kept for the session it was chosen in.
   const [chosenLens, setChosenLens] = useState<{ key: string; lens: SessionLens } | null>(null);
+  // A choice holds for the navigation it was made in: following a link, such as an alert's command link from the Summary, opens what
+  // the link names even when the operator picked another lens or every command before (issue #1572).
+  const location = useLocation();
+  const navKey = `${readKey}\n${location.key}`;
   const linkedView = searchParams.get("view") ?? "";
   const linkedGroup = searchParams.get("group") ?? "";
+  // A link may name a process, as an alert in the Summary does (issue #1572): the Timeline then lists the one command that started
+  // it, wherever in the session it is, until the operator asks for every command or searches.
+  const linkedProcess = Number(searchParams.get("process") ?? "") || 0;
+  // Keyed by the navigation and the process the link names, so following an alert's link focuses again, whatever was chosen before.
+  const processFocusKey = `${navKey}\n${String(linkedProcess)}`;
+  const [processShownAll, setProcessShownAll] = useState<string | null>(null);
   const linkedLens = linkedGrouping(linkedView, linkedGroup) !== undefined ? "timeline"
     : SESSION_LENSES.find(({ lens }) => lens === linkedView)?.lens ?? "summary";
-  const view: SessionLens = chosenLens?.key === readKey ? chosenLens.lens : linkedLens;
-  const setView = useCallback((lens: SessionLens) => { setChosenLens({ key: readKey, lens }); }, [readKey]);
+  const view: SessionLens = chosenLens?.key === navKey ? chosenLens.lens : linkedLens;
+  const setView = useCallback((lens: SessionLens) => { setChosenLens({ key: navKey, lens }); }, [navKey]);
   const [read, setRead] = useState<SessionRead | null>(null);
   const current = read?.key === readKey ? read : null;
   // The session's prompt count, read with its totals ahead of the rest of the session; unreadable totals count as a prompt recorded.
@@ -342,19 +352,21 @@ export function SessionView() {
   // The session's commands, a page at a time, as the server groups them (issue #1425). A search asks the server for the commands it
   // finds once the operator stops typing.
   const searched = useDebounced(query.trim(), SEARCH_DELAY_MS);
-  const commandsKey = `${readKey}\n${searched}`;
+  const focusProcess = linkedProcess > 0 && processShownAll !== processFocusKey && searched === "" ? linkedProcess : 0;
+  const commandsKey = `${readKey}\n${searched}\n${String(focusProcess)}`;
   const [commandsMeta, setCommandsMeta] = useState<CommandsMeta | null>(null);
   // The commands key on screen, read when a page lands so a slower page for a key since replaced cannot overwrite the meta of the list
   // that replaced it.
   const activeCommandsKey = useRef(commandsKey);
   useEffect(() => { activeCommandsKey.current = commandsKey; }, [commandsKey]);
   const fetchCommands = useCallback(async (cursor: string): Promise<CursorPage<ListedCommand>> => {
-    const page = await getSessionCommands(hostId, sessionId, { cursor, q: searched, limit: COMMANDS_PAGE });
+    const page = await getSessionCommands(hostId, sessionId,
+      focusProcess > 0 ? { process: focusProcess } : { cursor, q: searched, limit: COMMANDS_PAGE });
     if (activeCommandsKey.current === commandsKey) {
       setCommandsMeta({ key: commandsKey, truncated: page.truncated, toolCallsTruncated: page.tool_calls_truncated });
     }
     return { rows: listedCommands(page), nextCursor: page.next_cursor, total: page.total_matched };
-  }, [hostId, sessionId, searched, commandsKey]);
+  }, [hostId, sessionId, searched, commandsKey, focusProcess]);
   const commands = useCursorList(commandsKey, fetchCommands);
   const meta = commandsMeta?.key === commandsKey ? commandsMeta : null;
   // A large command lists only part of its processes; the operator reads the rest of one on request.
@@ -525,6 +537,7 @@ export function SessionView() {
             {view === "summary" && current && (
               <SessionSummary
                 hostId={hostId}
+                sessionId={sessionId}
                 alerts={current.alerts ?? []}
                 totals={current.totals}
                 agent={title}
@@ -538,11 +551,17 @@ export function SessionView() {
             {view === "timeline" && grouped === true && (
               <ConversationBody hostId={hostId} sessionId={sessionId} query={searched} incomplete={sessionIncomplete} verbose={verbose} />
             )}
+            {view === "timeline" && grouped === false && focusProcess > 0 && (
+              <p className="session-view__notice">
+                {"The command that started the alert's process. "}
+                <Button variant="text-link" onClick={() => { setProcessShownAll(processFocusKey); }}>Show every command</Button>
+              </p>
+            )}
             {view === "timeline" && grouped === false && (
               <SessionBody
                 groups={groups}
                 commands={commands}
-                expandAll={(current?.totals?.commands ?? commands.total) <= AUTO_EXPAND_GROUPS}
+                expandAll={focusProcess > 0 || (current?.totals?.commands ?? commands.total) <= AUTO_EXPAND_GROUPS}
               />
             )}
             {view === "processes" && searched !== "" && (

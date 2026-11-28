@@ -125,3 +125,47 @@
     color: $ui-black-75;
   }
 }
+
+// A session's alerts by rule (issue #1572): one row per rule, rarest first, each opening to its latest alerts.
+.session-alert-rules {
+  list-style: none;
+  margin: $pad-small 0 0;
+  padding: 0;
+
+  &__rule {
+    padding: 0.25rem 0;
+  }
+
+  &__head {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+  }
+
+  &__title {
+    font-weight: 600;
+  }
+
+  &__count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__span,
+  &__origin,
+  &__note {
+    color: $ui-black-75;
+  }
+
+  &__alerts {
+    list-style: none;
+    margin: 0.25rem 0 0;
+    padding: 0 0 0 $pad-medium;
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 $pad-medium;
+    }
+  }
+}
