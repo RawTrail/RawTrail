@@ -10,14 +10,15 @@ The watched-path set and the application control snapshot use the same ordering.
 
 ## What changes
 
-- **Agent:** stamps each application control, watched-path and credential guard document it forwards with `enrollment`, the time of its current enrollment in Unix nanoseconds, kept in `enrolled.plist`.
+- **Agent:** stamps each application control, watched-path and credential guard document it forwards with `enrollment`, the Mac's own clock when it last enrolled, in Unix nanoseconds, kept in `enrolled.plist`. One clock orders every enrollment, whichever server it was with.
   - The stamp is added as the document is sent, so a copy the receiver holds to replay to a late extension keeps the enrollment it arrived under.
   - An agent whose state file has no enrollment time forwards the document unstamped.
 - **Extension:** orders a document by epoch and version only against one with the same stamp (`PushScope`, beside `PushOrder`).
   - One from a later enrollment replaces the stored one.
   - One from an earlier enrollment is refused, so a copy delayed or replayed from before the Mac enrolled again cannot roll the new server's policy back.
-  - One with no stamp is ordered as before.
-  - Enrollment times only move forward, since each is the server's time at that enrollment. Two servers' clocks can disagree: a Mac moving to a server whose clock runs behind by more than the time since its last enrollment would still refuse that server's policy until the next change there.
+  - One with no stamp, from an older agent, never replaces a stamped one, which would erase the boundary; two unstamped documents are ordered as before.
+  - An application control snapshot naming another policy is a retarget within one enrollment, and is refused from an earlier one.
+  - The remaining limit: a Mac whose clock is set back between two enrollments refuses the new server's policies until it enrolls again.
   - The enrollment changes when the agent enrolls with another server, or again with the same server after its database was replaced.
   - Re-enrolling with the same server makes the next push win, and that push is the server's current policy.
 - **Uninstall:** `uninstall.sh` removes `/var/db/io.rawtrail`, the extension's stored policies, together with the app once the extensions are gone.

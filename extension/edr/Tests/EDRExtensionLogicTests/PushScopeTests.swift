@@ -14,7 +14,8 @@ final class PushScopeTests: XCTestCase {
         XCTAssertTrue(PushScope.supersedes(enrollment: 2, over: nil, ahead: false), "a stamp over a document stamped by no agent wins")
         XCTAssertFalse(PushScope.supersedes(enrollment: 1, over: 1, ahead: false), "the same enrollment is ordered as before")
         XCTAssertTrue(PushScope.supersedes(enrollment: 1, over: 1, ahead: true))
-        XCTAssertFalse(PushScope.supersedes(enrollment: nil, over: 1, ahead: false), "no stamp, from an older agent, is ordered as before")
+        XCTAssertFalse(PushScope.supersedes(enrollment: nil, over: 1, ahead: true),
+                       "an unstamped document does not replace a stamped one, which would erase the enrollment boundary")
         XCTAssertTrue(PushScope.supersedes(enrollment: nil, over: nil, ahead: true))
     }
 
@@ -42,7 +43,7 @@ final class PushScopeTests: XCTestCase {
         XCTAssertTrue(fresh.supersedes(old))
         let unstamped = try XCTUnwrap(WatchedPaths.decode(Data(#"{"version":0,"epoch":0,"paths":[]}"#.utf8)))
         XCTAssertNil(unstamped.enrollment)
-        XCTAssertFalse(unstamped.supersedes(old), "an older agent's unstamped set is ordered as before")
+        XCTAssertFalse(unstamped.supersedes(old), "an older agent's unstamped set does not cross a stamped one's enrollment")
     }
 }
 
@@ -62,5 +63,16 @@ final class ApplicationControlStorePushScopeTests: AppControlStoreTestCase {
         XCTAssertNotNil(snapshot.binaryRules["new"], "another enrollment's snapshot replaces the active one")
         XCTAssertNil(snapshot.binaryRules["old"])
         XCTAssertEqual(snapshot.enrollment, 200)
+
+        // A late copy from the earlier enrollment is refused even when it names another policy.
+        store.apply(rawJSON: document(policyID: 7, version: 90, rules: [RuleSpec(type: "BINARY", identifier: "late", ruleID: "late")],
+                                      epoch: 9999, enrollment: 100))
+        XCTAssertNil(store.currentSnapshot().binaryRules["late"])
+        XCTAssertEqual(store.currentSnapshot().policyID, 1)
+
+        // Within one enrollment, a retarget to another policy still applies.
+        store.apply(rawJSON: document(policyID: 8, version: 1, rules: [RuleSpec(type: "BINARY", identifier: "retarget", ruleID: "r")],
+                                      epoch: 1, enrollment: 200))
+        XCTAssertNotNil(store.currentSnapshot().binaryRules["retarget"])
     }
 }

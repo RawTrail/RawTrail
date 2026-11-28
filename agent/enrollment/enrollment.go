@@ -69,6 +69,9 @@ type Persisted struct {
 	ExpiresAt  time.Time `plist:"expires_at" json:"expires_at"`
 	EnrolledAt time.Time `plist:"enrolled_at" json:"enrolled_at"`
 	ServerURL  string    `plist:"server_url" json:"server_url"`
+	// EnrolledLocallyAt is this Mac's own clock when the enrollment succeeded (issue #1596). It orders the host's enrollments by one
+	// clock, where EnrolledAt is each server's, and two servers' clocks need not agree. Zero in a file written before it was recorded.
+	EnrolledLocallyAt time.Time `plist:"enrolled_locally_at" json:"enrolled_locally_at"`
 }
 
 // TokenProvider returns the current host token. Callers call Token() on every request and OnUnauthorized() when they see an HTTP 401
@@ -80,8 +83,8 @@ type TokenProvider interface {
 	OnUnauthorized(ctx context.Context)
 }
 
-// EnrollmentClock is implemented by the concrete provider to say when the server recorded this host's current enrollment (issue
-// #1596). An optional interface, like Refresher, so test doubles stay minimal.
+// EnrollmentClock is implemented by the concrete provider to say when this host's current enrollment happened, by the host's own clock
+// (issue #1596). An optional interface, like Refresher, so test doubles stay minimal.
 type EnrollmentClock interface {
 	EnrolledAt() time.Time
 }
@@ -208,15 +211,15 @@ func (p *provider) HostID() string {
 	return s.p.HostID
 }
 
-// EnrolledAt is when the server recorded this host's current enrollment, from its reply to the latest enroll. It changes when the agent
-// enrolls with another server, or again with the same one after its database was replaced, and is zero in a state file written before
-// the agent recorded it.
+// EnrolledAt is when this host's current enrollment succeeded, by the host's own clock, so every enrollment is ordered by one clock
+// whatever server it was with. It changes when the agent enrolls with another server, or again with the same one after its database was
+// replaced, and is zero in a state file written before the agent recorded it.
 func (p *provider) EnrolledAt() time.Time {
 	s := p.state.Load()
 	if s == nil || s.p == nil {
 		return time.Time{}
 	}
-	return s.p.EnrolledAt
+	return s.p.EnrolledLocallyAt
 }
 
 // OnUnauthorized is called by the uploader/commander when the server returns 401. We throttle to at most one attempt per minute so
@@ -414,6 +417,8 @@ func (p *provider) enroll(ctx context.Context) error {
 		ExpiresAt:  respBody.ExpiresAt,
 		EnrolledAt: respBody.EnrolledAt,
 		ServerURL:  p.opts.ServerURL,
+		// The host's clock, not the server's, so a move to a server whose clock runs behind still reads as the later enrollment.
+		EnrolledLocallyAt: time.Now().UTC(),
 	}
 	if err := writePersisted(p.opts.TokenFile, persisted); err != nil {
 		return fmt.Errorf("persist token file: %w", err)
@@ -588,6 +593,9 @@ func marshalMinimalPlist(p *Persisted) []byte {
 	writePlistString(&buf, "server_url", p.ServerURL)
 	writePlistDate(&buf, "enrolled_at", p.EnrolledAt)
 	writePlistDate(&buf, "expires_at", p.ExpiresAt)
+	if !p.EnrolledLocallyAt.IsZero() {
+		writePlistDate(&buf, "enrolled_locally_at", p.EnrolledLocallyAt)
+	}
 	buf.WriteString(`</dict></plist>` + "\n")
 	return buf.Bytes()
 }
@@ -597,7 +605,8 @@ func writePlistString(w *bytes.Buffer, k, v string) {
 }
 
 func writePlistDate(w *bytes.Buffer, k string, t time.Time) {
-	fmt.Fprintf(w, "  <key>%s</key><date>%s</date>\n", xmlEscape(k), t.UTC().Format(time.RFC3339))
+	// Nanoseconds kept: the enrollment time stamps policies to the nanosecond, and a restart must read back the same value.
+	fmt.Fprintf(w, "  <key>%s</key><date>%s</date>\n", xmlEscape(k), t.UTC().Format(time.RFC3339Nano))
 }
 
 func xmlEscape(s string) string {
@@ -666,6 +675,8 @@ func applyPlistElement(dec *xml.Decoder, se xml.StartElement, keyPtr *string, p 
 				p.EnrolledAt = t
 			case "expires_at":
 				p.ExpiresAt = t
+			case "enrolled_locally_at":
+				p.EnrolledLocallyAt = t
 			}
 		}
 		*keyPtr = ""

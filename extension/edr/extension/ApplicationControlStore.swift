@@ -280,13 +280,13 @@ final class ApplicationControlStore {
         // by value, so currentSnapshot() never observes a half-applied state.
         let prior: ApplicationControlSnapshot? = lock.withLock { current in
             let samePolicy = snapshot.policyID == current.policyID
-            let ahead = PushOrder(epoch: snapshot.policyEpoch, version: snapshot.policyVersion)
+            // A different policy_id counts as ahead (the host was retargeted to another policy), within one enrollment only: a
+            // snapshot from an earlier enrollment is refused whatever its policy (PushScope). Stale / duplicate / out-of-order
+            // snapshots are skipped so a replayed older one can't regress the active ruleset and the disk write doesn't fire for a
+            // no-op.
+            let ahead = !samePolicy || PushOrder(epoch: snapshot.policyEpoch, version: snapshot.policyVersion)
                 > PushOrder(epoch: current.policyEpoch, version: current.policyVersion)
-            // Stale / duplicate / out-of-order: same policy and not ahead within the same enrollment. Skip the swap so a replayed
-            // older snapshot can't regress the active ruleset and the disk write doesn't fire for a no-op. A different policy_id
-            // always falls through to acceptance (the host was retargeted to another policy), and so does a snapshot from another
-            // enrollment of this Mac (PushScope).
-            if samePolicy && !PushScope.supersedes(enrollment: snapshot.enrollment, over: current.enrollment, ahead: ahead) {
+            if !PushScope.supersedes(enrollment: snapshot.enrollment, over: current.enrollment, ahead: ahead) {
                 return nil
             }
             let replaced = current

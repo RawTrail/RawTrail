@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// StampEnrollment wraps sender so each policy it forwards to the extension carries `enrollment`: the time, in Unix nanoseconds, of the
-// enrollment the agent held when the server sent it (issue #1596).
+// StampEnrollment wraps sender so each policy it forwards to the extension carries `enrollment`: the time, in Unix nanoseconds and by
+// this host's own clock, of the enrollment the agent held when the server sent it (issue #1596).
 //
 // The extension orders a pushed policy by its epoch and version, which order only what one server's database issues. When the Mac
 // moves to another server, or its server's database is replaced, the agent enrolls again and the time changes, and the extension then
@@ -45,7 +45,7 @@ func (s enrollmentStamper) stamp(payload []byte) []byte {
 	if at.IsZero() {
 		return payload
 	}
-	var doc map[string]json.RawMessage
+	doc := map[string]json.RawMessage{}
 	if err := json.Unmarshal(payload, &doc); err != nil {
 		return payload
 	}
