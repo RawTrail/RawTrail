@@ -277,8 +277,9 @@ func run() error {
 	// ephemeral state, lost on restart; the commander reads it, the control client sets it.
 	var streamConnected atomic.Bool
 	cmdDeps := commandDeps{
-		tokenProvider:   tokenProvider,
-		extensionSender: esfDispatcher,
+		tokenProvider: tokenProvider,
+		// Each policy forwarded to the extension carries the enrollment it arrived under (issue #1596).
+		extensionSender: commander.StampEnrollment(esfDispatcher, enrolledAt(tokenProvider)),
 		streamConnected: &streamConnected,
 		ledger:          commandLedger,
 		generation:      genRegistry,
@@ -396,6 +397,14 @@ func logAgentStart(ctx context.Context, logger *slog.Logger, cfg *config.Config)
 // enrollmentOptions is what the enrollment client is built from. Split out of the startup path so the wiring is assertable:
 // every field here is a decision about how the agent reaches the server, and Proxy in particular has to be the agent's own
 // rather than the transport's inherited environment lookup (issue #1117).
+// enrolledAt reads the agent's current enrollment time from its token provider, or a zero time from one that does not keep it.
+func enrolledAt(p enrollment.TokenProvider) func() time.Time {
+	if c, ok := p.(enrollment.EnrollmentClock); ok {
+		return c.EnrolledAt
+	}
+	return func() time.Time { return time.Time{} }
+}
+
 func enrollmentOptions(cfg *config.Config, dial dialFunc, logger *slog.Logger) enrollment.Options {
 	return enrollment.Options{
 		ServerURL:         cfg.ServerURL,

@@ -13,6 +13,7 @@ Notable changes to RawTrail (formerly Fleet EDR), newest first. This project fol
 
 ### Fixed
 
+- **A Mac moved to another server enforces that server's policies.** It used to keep the previous server's credential guard policy, watched paths and application control rules whenever the old ones had been changed more recently, so the console could show a mode the Mac did not enforce. Uninstalling the agent now also removes those stored policies. It takes effect once both the agent and its extensions are upgraded.
 - **A Mac running iTerm2 no longer raises a Space After Filename monitor record every couple of seconds.** An empty last argument no longer reads as a trailing space in a command line. On one laptop install the records reached 300,000 a week.
 
 ## [0.9.0] (2026-11-16)

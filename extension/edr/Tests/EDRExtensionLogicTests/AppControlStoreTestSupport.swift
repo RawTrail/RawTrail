@@ -54,7 +54,7 @@ class AppControlStoreTestCase: XCTestCase {
     /// document builds an ApplicationControlDocument as on-the-wire JSON bytes. `epoch` is optional so existing callers
     /// produce a payload with no `policy_epoch` key (decoded as 0, the legacy / pre-#322 path); the regression tests pass an
     /// explicit epoch to exercise the restore-resync gate.
-    func document(policyID: Int64, version: Int64, rules: [RuleSpec], epoch: Int64? = nil) -> Data {
+    func document(policyID: Int64, version: Int64, rules: [RuleSpec], epoch: Int64? = nil, enrollment: Int64? = nil) -> Data {
         let ruleObjects = rules.map { rule in
             """
             {
@@ -69,11 +69,12 @@ class AppControlStoreTestCase: XCTestCase {
         }
         let joined = ruleObjects.joined(separator: ",")
         let epochLine = epoch.map { "  \"policy_epoch\": \($0),\n" } ?? ""
+        let enrollmentLine = enrollment.map { "  \"enrollment\": \($0),\n" } ?? ""
         let json = """
         {
           "policy_id": \(policyID),
           "policy_version": \(version),
-        \(epochLine)  "rules": [\(joined)]
+        \(epochLine)\(enrollmentLine)  "rules": [\(joined)]
         }
         """
         return Data(json.utf8)

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -116,6 +117,11 @@ func TestEnsure_FirstBootEnrolls(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, testUUID, tp.HostID())
 	assert.NotEmpty(t, tp.Token())
+	clock, ok := tp.(EnrollmentClock)
+	require.True(t, ok, "the provider says when the host enrolled (issue #1596)")
+	// The host's own clock, not the server's reply (2026-04-18): two servers' clocks need not agree, the host's orders its enrollments.
+	assert.WithinDuration(t, time.Now(), clock.EnrolledAt(), time.Minute)
+	assert.NotZero(t, clock.EnrolledAt().Nanosecond(), "kept below the second")
 
 	// Token file must be 0600.
 	st, err := os.Stat(tokenFile)
@@ -138,6 +144,10 @@ func TestEnsure_FirstBootEnrolls(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, tp.HostID(), tp2.HostID())
 	assert.Equal(t, tp.Token(), tp2.Token())
+	reloaded, ok := tp2.(EnrollmentClock)
+	require.True(t, ok)
+	assert.True(t, clock.EnrolledAt().Equal(reloaded.EnrolledAt()),
+		"the enrollment time survives a restart from the token file to the nanosecond, so a policy stamped before it still matches")
 }
 
 // spec:agent-enrollment/token-persistence-is-durable-and-private/token-file-is-world-readable-on-load

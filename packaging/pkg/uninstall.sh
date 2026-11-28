@@ -42,6 +42,9 @@ APP_BIN=$APP/Contents/MacOS/edr
 AGENT_BIN=/usr/local/bin/rawtrail-agent
 SUPPORT=/Library/Application\ Support/io.rawtrail
 VAR_DB=/var/db/rawtrail
+# The security extension's own state: the policies the server last pushed (application control, watched paths, credential guard) and
+# its client status. Kept with the extensions, since a running extension is what reads them.
+EXT_DB=/var/db/io.rawtrail
 LOG=/var/log/rawtrail-agent.log
 SYSEXT_PROFILE=io.rawtrail.profile.system-extension
 
@@ -123,6 +126,8 @@ rm -f "$AGENT_BIN"
 APP_REMOVED=no
 if [ "$STATE_UNKNOWN" -eq 0 ] && [ "$ACTIVE_EXTS" -eq 0 ]; then
     rm -rf "$APP"
+    # Without this, a reinstall's extension would start on the previous server's policies (issue #1596).
+    rm -rf "$EXT_DB"
     APP_REMOVED=yes
 fi
 
