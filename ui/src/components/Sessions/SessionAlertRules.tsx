@@ -50,6 +50,7 @@ function RuleRow({ hostId, sessionId, rule }: { readonly hostId: string; readonl
       .then((alerts) => { setRead({ state: "read", alerts }); })
       .catch(() => { setRead({ state: "failed" }); });
   };
+  const showLabel = rule.count === 1 ? "Show it" : "Show them";
   const span = rule.count === 1
     ? formatRelativeISO(rule.last_at)
     : `${formatRelativeISO(rule.first_at)} to ${formatRelativeISO(rule.last_at)}`;
@@ -61,7 +62,7 @@ function RuleRow({ hostId, sessionId, rule }: { readonly hostId: string; readonl
         <span className="session-alert-rules__count">{plural(rule.count, "alert", "alerts")}</span>
         <span className="session-alert-rules__span" title={`${rule.first_at} to ${rule.last_at}`}>{span}</span>
         <Button variant="text-link" onClick={toggle} aria-expanded={open}>
-          {open ? "Hide" : `Show ${rule.count === 1 ? "it" : "them"}`}
+          {open ? "Hide" : showLabel}
         </Button>
       </div>
       {open && <RuleAlertList hostId={hostId} sessionId={sessionId} rule={rule} read={read} />}

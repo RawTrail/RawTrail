@@ -72,6 +72,19 @@ function linkedGrouping(view: string, group: string): boolean | undefined {
   return undefined;
 }
 
+// useLinkedProcess is the process a link names, as an alert in the Summary does (issue #1572): the Timeline lists the one command that
+// started it, wherever in the session it is, until the operator asks for every command or searches. The choice to show every command
+// is keyed by the navigation and the process, so following an alert's link focuses again, whatever was chosen before. focusProcess
+// is 0 when nothing is focused.
+function useLinkedProcess(param: string | null, navKey: string, searched: string) {
+  const linkedProcess = Number(param ?? "") || 0;
+  const focusKey = `${navKey}\n${String(linkedProcess)}`;
+  const [shownAll, setShownAll] = useState<string | null>(null);
+  const focused = linkedProcess > 0 && shownAll !== focusKey && searched === "";
+  const showEveryCommand = useCallback(() => { setShownAll(focusKey); }, [focusKey]);
+  return { focusProcess: focused ? linkedProcess : 0, showEveryCommand };
+}
+
 // REPORTED_LABEL marks what the agent reported about a command, as distinct from what the sensor observed (issue #1333).
 const REPORTED_LABEL = "Reported by agent";
 const REPORTED_TITLE = "From the agent's session transcript, which the agent and its user can write; not observed by the sensor";
@@ -306,12 +319,6 @@ export function SessionView() {
   const navKey = `${readKey}\n${location.key}`;
   const linkedView = searchParams.get("view") ?? "";
   const linkedGroup = searchParams.get("group") ?? "";
-  // A link may name a process, as an alert in the Summary does (issue #1572): the Timeline then lists the one command that started
-  // it, wherever in the session it is, until the operator asks for every command or searches.
-  const linkedProcess = Number(searchParams.get("process") ?? "") || 0;
-  // Keyed by the navigation and the process the link names, so following an alert's link focuses again, whatever was chosen before.
-  const processFocusKey = `${navKey}\n${String(linkedProcess)}`;
-  const [processShownAll, setProcessShownAll] = useState<string | null>(null);
   const linkedLens = linkedGrouping(linkedView, linkedGroup) !== undefined ? "timeline"
     : SESSION_LENSES.find(({ lens }) => lens === linkedView)?.lens ?? "summary";
   const view: SessionLens = chosenLens?.key === navKey ? chosenLens.lens : linkedLens;
@@ -352,7 +359,7 @@ export function SessionView() {
   // The session's commands, a page at a time, as the server groups them (issue #1425). A search asks the server for the commands it
   // finds once the operator stops typing.
   const searched = useDebounced(query.trim(), SEARCH_DELAY_MS);
-  const focusProcess = linkedProcess > 0 && processShownAll !== processFocusKey && searched === "" ? linkedProcess : 0;
+  const { focusProcess, showEveryCommand } = useLinkedProcess(searchParams.get("process"), navKey, searched);
   const commandsKey = `${readKey}\n${searched}\n${String(focusProcess)}`;
   const [commandsMeta, setCommandsMeta] = useState<CommandsMeta | null>(null);
   // The commands key on screen, read when a page lands so a slower page for a key since replaced cannot overwrite the meta of the list
@@ -554,7 +561,7 @@ export function SessionView() {
             {view === "timeline" && grouped === false && focusProcess > 0 && (
               <p className="session-view__notice">
                 {"The command that started the alert's process. "}
-                <Button variant="text-link" onClick={() => { setProcessShownAll(processFocusKey); }}>Show every command</Button>
+                <Button variant="text-link" onClick={showEveryCommand}>Show every command</Button>
               </p>
             )}
             {view === "timeline" && grouped === false && (
