@@ -18,7 +18,7 @@ The watched-path set and the application control snapshot use the same ordering.
   - One from an earlier enrollment is refused, so a copy delayed or replayed from before the Mac enrolled again cannot roll the new server's policy back.
   - One with no stamp, from an older agent, never replaces a stamped one, which would erase the boundary; two unstamped documents are ordered as before.
   - An application control snapshot naming another policy is a retarget within one enrollment, and is refused from an earlier one.
-  - The remaining limit: a Mac whose clock is set back between two enrollments refuses the new server's policies until it enrolls again.
+  - The remaining limit: a Mac whose clock is set back between two enrollments refuses the new server's policies until its clock passes the stored stamp. Enrolling again does not help while the clock is behind; uninstalling clears the stored policies. A server move deletes the agent's state file, so there is no earlier stamp the agent could build on.
   - The enrollment changes when the agent enrolls with another server, or again with the same server after its database was replaced.
   - Re-enrolling with the same server makes the next push win, and that push is the server's current policy.
 - **Uninstall:** `uninstall.sh` removes `/var/db/io.rawtrail`, the extension's stored policies, together with the app once the extensions are gone.
