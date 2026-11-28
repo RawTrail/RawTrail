@@ -23,6 +23,9 @@ struct ApplicationControlSnapshot {
     // policyVersion, and the next mutation stamps an updated_at past the restored one, which re-syncs the host once the database
     // clock is past any epoch the restore lost. See apply(rawJSON:) and #322.
     let policyEpoch: Int64
+    // enrollment is the time of the agent's enrollment the snapshot arrived under (PushScope, issue #1596), nil from an agent that
+    // does not stamp it. A snapshot from another enrollment replaces the active one whatever its order.
+    let enrollment: Int64?
     let deadlineFallback: FallbackPosture
     let binaryRules: [String: ApplicationControlRule]      // identifier (file SHA-256) -> rule
     let cdhashRules: [String: ApplicationControlRule]      // 40 hex
@@ -39,6 +42,7 @@ struct ApplicationControlSnapshot {
         policyID: Int64,
         policyVersion: Int64,
         policyEpoch: Int64,
+        enrollment: Int64? = nil,
         deadlineFallback: FallbackPosture,
         binaryRules: [String: ApplicationControlRule],
         cdhashRules: [String: ApplicationControlRule],
@@ -50,6 +54,7 @@ struct ApplicationControlSnapshot {
         self.policyID = policyID
         self.policyVersion = policyVersion
         self.policyEpoch = policyEpoch
+        self.enrollment = enrollment
         self.deadlineFallback = deadlineFallback
         self.binaryRules = binaryRules
         self.cdhashRules = cdhashRules
@@ -119,6 +124,8 @@ struct ApplicationControlDocument: Codable {
     // before this change will not carry it. makeSnapshot substitutes 0 when nil, which the gate reads as "epoch never
     // advances" so a pre-fix server falls back to the historical version-only behaviour.
     let policyEpoch: Int64?
+    // enrollment is stamped by the agent (PushScope, issue #1596); absent from an older agent's payload.
+    let enrollment: Int64?
     let deadlineFallback: FallbackPosture?
     let rules: [ApplicationControlRule]
 
@@ -126,6 +133,7 @@ struct ApplicationControlDocument: Codable {
         case policyID = "policy_id"
         case policyVersion = "policy_version"
         case policyEpoch = "policy_epoch"
+        case enrollment
         case deadlineFallback = "deadline_fallback"
         case rules
     }
@@ -274,10 +282,11 @@ final class ApplicationControlStore {
             let samePolicy = snapshot.policyID == current.policyID
             let ahead = PushOrder(epoch: snapshot.policyEpoch, version: snapshot.policyVersion)
                 > PushOrder(epoch: current.policyEpoch, version: current.policyVersion)
-            // Stale / duplicate / out-of-order: same policy and not ahead. Skip the swap so a replayed older snapshot can't
-            // regress the active ruleset and the disk write doesn't fire for a no-op. A different policy_id always falls
-            // through to acceptance (the host was retargeted to another policy).
-            if samePolicy && !ahead {
+            // Stale / duplicate / out-of-order: same policy and not ahead within the same enrollment. Skip the swap so a replayed
+            // older snapshot can't regress the active ruleset and the disk write doesn't fire for a no-op. A different policy_id
+            // always falls through to acceptance (the host was retargeted to another policy), and so does a snapshot from another
+            // enrollment of this Mac (PushScope).
+            if samePolicy && !PushScope.supersedes(enrollment: snapshot.enrollment, over: current.enrollment, ahead: ahead) {
                 return nil
             }
             let replaced = current
@@ -367,6 +376,7 @@ final class ApplicationControlStore {
             policyID: document.policyID,
             policyVersion: document.policyVersion,
             policyEpoch: document.policyEpoch ?? 0,
+            enrollment: document.enrollment,
             deadlineFallback: document.deadlineFallback ?? .defaultPosture,
             binaryRules: binary,
             cdhashRules: cdhash,

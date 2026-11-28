@@ -15,3 +15,21 @@ struct PushOrder: Comparable, Sendable {
         (lhs.epoch, lhs.version) < (rhs.epoch, rhs.version)
     }
 }
+
+/// PushScope is which of this Mac's enrollments a pushed document came under (issue #1596): the agent stamps each policy it forwards
+/// with the time of the enrollment it held when the server sent it.
+///
+/// PushOrder orders only the documents one server's database issues. A Mac that moves to another server, or whose server's database
+/// is replaced, would otherwise keep the old document whenever its epoch is ahead, which an operator's change on the old server always
+/// is over the new server's untouched default. So a document from another enrollment replaces the stored one whatever its order. One
+/// that names no enrollment, from an agent older than the stamp, is ordered as before.
+enum PushScope {
+    /// supersedes reports whether a document stamped with `enrollment` replaces one stamped with `current`, given whether it is
+    /// ahead of it in PushOrder.
+    static func supersedes(enrollment: Int64?, over current: Int64?, ahead: Bool) -> Bool {
+        if let enrollment, enrollment != current {
+            return true
+        }
+        return ahead
+    }
+}

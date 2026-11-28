@@ -28,6 +28,8 @@ struct WatchedPathsUpdate: Equatable {
     let epoch: Int64
     let paths: [WatchedPath]
     let skipped: Int
+    /// enrollment is the time of the agent's enrollment the set arrived under (PushScope), nil from an agent that does not stamp it.
+    var enrollment: Int64?
 
     /// supersedes reports whether this update should replace `current`, the last one accepted. Sets are ordered by epoch, then by
     /// version: the server forces each update time past the one in its database, so epoch orders every set that database issues,
@@ -36,10 +38,11 @@ struct WatchedPathsUpdate: Equatable {
     /// delayed or duplicate delivery, and applying it would put an older set back over a newer one. Commands can reach the agent
     /// out of order (a poll returns pending commands newest first, and the poll and the control stream can overlap), so this is
     /// the gate that keeps the newest set in force. Application control orders its snapshots the same way
-    /// (ApplicationControlStore.apply).
+    /// (ApplicationControlStore.apply). The order holds within one enrollment of this Mac: a set from another replaces it (PushScope).
     func supersedes(_ current: WatchedPathsUpdate?) -> Bool {
         guard let current else { return true }
-        return PushOrder(epoch: epoch, version: version) > PushOrder(epoch: current.epoch, version: current.version)
+        let ahead = PushOrder(epoch: epoch, version: version) > PushOrder(epoch: current.epoch, version: current.version)
+        return PushScope.supersedes(enrollment: enrollment, over: current.enrollment, ahead: ahead)
     }
 }
 
@@ -63,6 +66,7 @@ enum WatchedPaths {
         let version: Int64
         let epoch: Int64?
         let paths: [Entry]
+        let enrollment: Int64?
     }
 
     private struct Entry: Decodable {
@@ -86,7 +90,8 @@ enum WatchedPaths {
             paths.append(WatchedPath(path: entry.path, match: match))
         }
         return WatchedPathsUpdate(
-            version: document.version, epoch: document.epoch ?? 0, paths: paths, skipped: document.paths.count - paths.count
+            version: document.version, epoch: document.epoch ?? 0, paths: paths, skipped: document.paths.count - paths.count,
+            enrollment: document.enrollment
         )
     }
 

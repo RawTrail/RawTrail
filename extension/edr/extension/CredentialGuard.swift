@@ -191,12 +191,15 @@ struct CredentialGuardUpdate: Equatable, Sendable {
     let epoch: Int64
     let policy: CredentialGuardPolicy
     let skipped: Int
+    /// enrollment is the time of the agent's enrollment the policy arrived under (PushScope), nil from an agent that does not stamp it.
+    var enrollment: Int64?
 
     private struct Document: Decodable {
         let version: Int64
         let epoch: Int64?
         let mode: String
         let credentials: [Entry]
+        let enrollment: Int64?
     }
 
     private struct Entry: Decodable {
@@ -227,7 +230,7 @@ struct CredentialGuardUpdate: Equatable, Sendable {
         }
         return CredentialGuardUpdate(
             version: document.version, epoch: document.epoch ?? 0, policy: CredentialGuardPolicy(mode: mode, credentials: credentials),
-            skipped: document.credentials.count - credentials.count
+            skipped: document.credentials.count - credentials.count, enrollment: document.enrollment
         )
     }
 
@@ -244,11 +247,12 @@ struct CredentialGuardUpdate: Equatable, Sendable {
             && WatchedPaths.isAcceptable(WatchedPaths.homePrefix + homePath, .literal)
     }
 
-    /// supersedes reports whether this update should replace `current`, the last one accepted, in PushOrder, as a watched-path set
-    /// does (WatchedPathsUpdate.supersedes).
+    /// supersedes reports whether this update should replace `current`, the last one accepted, in PushOrder within one enrollment, as a
+    /// watched-path set does (WatchedPathsUpdate.supersedes).
     func supersedes(_ current: CredentialGuardUpdate?) -> Bool {
         guard let current else { return true }
-        return PushOrder(epoch: epoch, version: version) > PushOrder(epoch: current.epoch, version: current.version)
+        let ahead = PushOrder(epoch: epoch, version: version) > PushOrder(epoch: current.epoch, version: current.version)
+        return PushScope.supersedes(enrollment: enrollment, over: current.enrollment, ahead: ahead)
     }
 }
 

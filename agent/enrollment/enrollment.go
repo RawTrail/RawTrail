@@ -80,6 +80,12 @@ type TokenProvider interface {
 	OnUnauthorized(ctx context.Context)
 }
 
+// EnrollmentClock is implemented by the concrete provider to say when the server recorded this host's current enrollment (issue
+// #1596). An optional interface, like Refresher, so test doubles stay minimal.
+type EnrollmentClock interface {
+	EnrolledAt() time.Time
+}
+
 // Refresher is implemented by the concrete provider to run the proactive token-refresh loop. It is an optional interface (the agent
 // type-asserts the TokenProvider to it) so test doubles that don't need refresh stay minimal. RunRefresh blocks until ctx is cancelled.
 type Refresher interface {
@@ -200,6 +206,17 @@ func (p *provider) HostID() string {
 		return ""
 	}
 	return s.p.HostID
+}
+
+// EnrolledAt is when the server recorded this host's current enrollment, from its reply to the latest enroll. It changes when the agent
+// enrolls with another server, or again with the same one after its database was replaced, and is zero in a state file written before
+// the agent recorded it.
+func (p *provider) EnrolledAt() time.Time {
+	s := p.state.Load()
+	if s == nil || s.p == nil {
+		return time.Time{}
+	}
+	return s.p.EnrolledAt
 }
 
 // OnUnauthorized is called by the uploader/commander when the server returns 401. We throttle to at most one attempt per minute so
