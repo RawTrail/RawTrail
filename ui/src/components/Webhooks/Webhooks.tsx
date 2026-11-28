@@ -184,7 +184,10 @@ export function Webhooks() {
   }
 
   async function handleSave() {
-    const invalid = validate(form);
+    // A secret rotation kept from before a sign-in is not dropped silently: saving waits for the secret, or for keeping the current one.
+    const invalid = draftRestored?.secretEntered && form.secret.trim() === ""
+      ? "Enter the signing secret again, or choose to keep the current secret."
+      : validate(form);
     if (invalid !== null) {
       setSaveError(invalid);
       return;
@@ -269,7 +272,12 @@ export function Webhooks() {
         {draftRestored !== null && <ReauthDraftNotice />}
         {draftRestored?.secretEntered && (
           <p className="webhooks__save-error" role="status">
-            The signing secret was not kept, since it is never stored in the browser: enter it again before saving.
+            The signing secret was not kept, since it is never stored in the browser: enter it again before saving.{" "}
+            {form.editingId !== null && (
+              <Button type="button" variant="text-link" onClick={() => { setDraftRestored({ secretEntered: false }); }}>
+                Keep the current secret
+              </Button>
+            )}
           </p>
         )}
         <Input id="wh-name" label="Name" value={form.name} onChange={(e) => { update("name", e.target.value); }} />

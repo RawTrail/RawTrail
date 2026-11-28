@@ -204,7 +204,10 @@ export function SSOSettings() {
 
   async function handleSave() {
     if (!form || !config) return;
-    const invalid = validate(form);
+    // A secret change kept from before a sign-in is not dropped silently: saving waits for the secret, or for keeping the current one.
+    const invalid = draftRestored?.secretEntered && form.secret.trim() === ""
+      ? "Enter the new client secret again, or choose to keep the current secret."
+      : validate(form);
     if (invalid) {
       setSaveError(invalid);
       return;
@@ -289,7 +292,10 @@ export function SSOSettings() {
     }
   }
 
+  // The reauth modal sits outside the form: its own submit would otherwise bubble into this form's and start a second save.
   return (
+    <>
+    <ReauthModal {...reauthModal} />
     <form
       className="sso-settings"
       onSubmit={(e) => {
@@ -302,13 +308,15 @@ export function SSOSettings() {
         subtitle="Operators sign in through your OpenID Connect provider. One identity provider is configured per deployment."
         actions={config.configured ? <Badge variant="success">Configured</Badge> : <Badge variant="neutral">Not configured</Badge>}
       />
-      <ReauthModal {...reauthModal} />
       {draftRestored !== null && (
         <>
           <ReauthDraftNotice setChanged={baseVersion !== null && baseVersion !== config.version} />
           {draftRestored.secretEntered && (
             <p className="sso-settings__status" role="status">
-              The new client secret was not kept, since it is never stored in the browser: enter it again before saving.
+              The new client secret was not kept, since it is never stored in the browser: enter it again before saving.{" "}
+              <Button type="button" variant="text-link" onClick={() => { setDraftRestored({ secretEntered: false }); }}>
+                Keep the current secret
+              </Button>
             </p>
           )}
         </>
@@ -499,5 +507,6 @@ export function SSOSettings() {
         </Button>
       </div>
     </form>
+    </>
   );
 }

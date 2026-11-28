@@ -375,3 +375,26 @@ describe("Webhooks and a fresh sign-in", () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+describe("Webhooks after a sign-in with a rotation pending", () => {
+  beforeEach(() => { setReauthDraftUser(1); });
+  afterEach(() => { sessionStorage.clear(); setReauthDraftUser(null); });
+
+  it("does not save an edit whose new signing secret was dropped until it is entered again or the current one is kept", async () => {
+    vi.spyOn(api, "listWebhooks").mockResolvedValue([]);
+    const update = vi.spyOn(api, "updateWebhook").mockResolvedValue(undefined as never);
+    sessionStorage.setItem("rawtrail:reauth-draft:webhook-form", JSON.stringify({ savedAt: Date.now(), path: "/", userId: 1, value: {
+      form: { editingId: 4, name: "pager", url: "https://hooks.example.com/edr", onCreated: true, onStatusChanged: false,
+        onHealthEpisodeOpened: false, minSeverity: "low", enabled: true },
+      secretEntered: true,
+    } }));
+    render(<Webhooks />);
+    await screen.findByText(/The signing secret was not kept/);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Enter the signing secret again, or choose to keep the current secret.")).toBeVisible();
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep the current secret" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(update).toHaveBeenCalledWith(4, expect.not.objectContaining({ secret: expect.anything() as unknown })); });
+  });
+});

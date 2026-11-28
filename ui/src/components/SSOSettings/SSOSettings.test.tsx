@@ -470,5 +470,25 @@ describe("SSOSettings and a fresh sign-in", () => {
     expect(screen.getByText(/The new client secret was not kept/)).toBeVisible();
     expect(screen.getByLabelText("Client secret")).toHaveValue("");
     expect(update).not.toHaveBeenCalled();
+
+    // The secret change is not dropped silently: saving waits for the secret, or for the choice to keep the current one.
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Enter the new client secret again, or choose to keep the current secret.")).toBeVisible();
+    expect(update).not.toHaveBeenCalled();
+    update.mockResolvedValue({ ...baseConfig, client_id: "0oa-new-client", version: "4.8" });
+    fireEvent.click(screen.getByRole("button", { name: "Keep the current secret" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(update).toHaveBeenCalledWith(expect.not.objectContaining({ client_secret: expect.anything() as unknown })); });
+  });
+
+  it("keeps the reauth dialog outside the settings form, so its submit cannot start a second save", async () => {
+    vi.spyOn(api, "getSSOConfig").mockResolvedValue(baseConfig);
+    vi.spyOn(api, "updateSSOConfig").mockRejectedValue(
+      new api.ReauthRequiredError({ authMethod: "oidc", reauthURL: "https://idp.example/reauth" }));
+    const { container } = render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    const heading = await screen.findByRole("heading", { name: "Confirm your identity" });
+    expect(heading.closest("form.sso-settings")).toBeNull();
+    expect(container.querySelector("form.sso-settings")).not.toBeNull();
   });
 });
