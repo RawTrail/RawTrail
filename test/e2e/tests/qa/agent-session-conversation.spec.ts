@@ -142,7 +142,9 @@ test.describe("the timeline grouped by prompt", () => {
     const rows = search.locator("tbody tr");
     await expect(rows).toHaveCount(1, { timeout: 20_000 });
     await expect(rows.first().locator("mark")).toHaveText(seeded.token);
-    await rows.first().getByRole("link").click();
+    // The row's Session cell links to the session itself; the Typed cell, first, links to the prompt's turn on its Timeline.
+    await expect(rows.first().getByRole("link", { name: seeded.sessionId.slice(0, 8) })).toBeVisible();
+    await rows.first().locator("td").first().getByRole("link").click();
     await expect(page).toHaveURL(
       new RegExp(String.raw`/ui/agent-sessions/${seeded.hostId}/${seeded.sessionId}\?view=timeline&group=prompt&q=${seeded.token.toUpperCase()}$`));
     await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveAttribute("aria-pressed", "true");
