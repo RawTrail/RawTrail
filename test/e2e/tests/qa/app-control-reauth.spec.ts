@@ -22,14 +22,15 @@ async function defaultPolicyID(db: Connection): Promise<number> {
   return Number(rows[0].id);
 }
 
-async function storedIdentifiers(policyID: number): Promise<string[]> {
+// storedRules is the policy's rules as stored, each as "identifier enforcement".
+async function storedRules(policyID: number): Promise<string[]> {
   const db = await openDB();
   try {
-    const [rows] = (await db.query("SELECT identifier FROM app_control_rules WHERE policy_id = ?", [policyID])) as [
-      Array<{ identifier: string }>,
+    const [rows] = (await db.query("SELECT identifier, enforcement FROM app_control_rules WHERE policy_id = ?", [policyID])) as [
+      Array<{ identifier: string; enforcement: string }>,
       unknown,
     ];
-    return rows.map((r) => r.identifier);
+    return rows.map((r) => `${r.identifier} ${r.enforcement}`);
   } finally {
     await db.end();
   }
@@ -109,7 +110,7 @@ test.describe.serial("application control asks for a fresh sign-in", () => {
       const dialog = page.locator("dialog.reauth-dialog");
       await expect(dialog).toBeVisible({ timeout: 10_000 });
       await expect(dialog.getByText(/your unsaved changes on this page are kept/i)).toBeVisible();
-      expect(await storedIdentifiers(policyID)).toEqual([]);
+      expect(await storedRules(policyID)).toEqual([]);
 
       await Promise.all([
         page.waitForURL(/localhost:5556\/dex/, { timeout: 30_000 }),
@@ -124,14 +125,15 @@ test.describe.serial("application control asks for a fresh sign-in", () => {
       await expect(page.getByText(/your unsaved changes were kept while you signed in again/i)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole("textbox", { name: "Identifier", exact: true })).toHaveValue(IDENTIFIER);
       await expect(page.getByRole("textbox", { name: /reason \(required for audit log\)/i })).toHaveValue(REASON);
-      expect(await storedIdentifiers(policyID)).toEqual([]);
+      await expect(page.getByRole("radio", { name: /detect/i })).toBeChecked();
+      expect(await storedRules(policyID)).toEqual([]);
 
       const [saved] = await Promise.all([
         page.waitForResponse((r) => r.url().includes(`/policies/${String(policyID)}/rules`) && r.request().method() === "POST"),
         page.getByRole("button", { name: /save rule/i }).click(),
       ]);
       expect(saved.status()).toBe(201);
-      expect(await storedIdentifiers(policyID)).toEqual([IDENTIFIER]);
+      expect(await storedRules(policyID)).toEqual([`${IDENTIFIER} DETECT`]);
     } finally {
       await ctx.close();
     }
