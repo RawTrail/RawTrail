@@ -6,6 +6,7 @@ Notable changes to RawTrail (formerly Fleet EDR), newest first. This project fol
 
 ### Changed
 
+- **Changing application control asks for a fresh sign-in,** like detection tuning: adding, editing or deleting a rule or a policy on a session past the reauth window (`EDR_REAUTH_WINDOW`, 30 minutes by default) prompts for identity first, and a rule being added or edited is kept through the sign-in.
 - **The prompt search says how long ago each prompt was typed and which session it is in,** with the exact time and the full session id on hover.
 - **A session's token total no longer counts cache reads,** which re-read the whole context on every reply and made a long session's total read as wrong. The session header and the sessions list name them apart, and `tokens` on `GET /api/agent-sessions` now excludes them, with `cache_read_tokens` alongside. A session whose transcript started before the agent was installed says when activity recording began.
 
