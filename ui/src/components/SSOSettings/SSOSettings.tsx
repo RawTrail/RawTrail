@@ -312,12 +312,12 @@ export function SSOSettings() {
         <>
           <ReauthDraftNotice setChanged={baseVersion !== null && baseVersion !== config.version} />
           {draftRestored.secretEntered && (
-            <p className="sso-settings__status" role="status">
+            <output className="sso-settings__status">
               The new client secret was not kept, since it is never stored in the browser: enter it again before saving.{" "}
               <Button type="button" variant="text-link" onClick={() => { setDraftRestored({ secretEntered: false }); }}>
                 Keep the current secret
               </Button>
-            </p>
+            </output>
           )}
         </>
       )}
