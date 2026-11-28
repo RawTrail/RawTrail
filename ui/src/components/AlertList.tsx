@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { listAlerts, ReauthRequiredError, updateAlertStatus } from "../api";
 import type { Alert } from "../types";
 import { useReauthRetry } from "../hooks/useReauthRetry";
@@ -13,6 +13,7 @@ import { PageHeader } from "./ui/PageHeader";
 import { Can } from "../permissions";
 import { PermissionAction } from "../permissions-core";
 import { useHostNames } from "./useHostNames";
+import { shortSessionId } from "./Sessions/sessionPath";
 import "./AlertList.scss";
 
 const STATUS_OPTIONS = ["", "open", "acknowledged", "resolved"];
@@ -38,14 +39,27 @@ function formatSource(source: string): string {
   return SOURCE_LABELS.get(source) ?? source;
 }
 
+// scopeText says what a scoped list holds: the alerts of one rule, of one session, on one host, as far as the link narrowed it.
+function scopeText(host: string, session: string, rule: string): string {
+  const parts = [rule && `raised by ${rule}`, session && `in session ${shortSessionId(session)}`, host && `on ${host}`].filter(Boolean);
+  return `Showing alerts ${parts.join(" ")}.`;
+}
+
 export function AlertList() {
+  // A link may scope the list to one host, one AI agent session on it, and one rule, as a session's alerts by rule do (issue #1572).
+  // The scope comes from the URL alone, so the link is the filter; Show every alert drops it.
+  const [searchParams] = useSearchParams();
+  const hostScope = searchParams.get("host_id") ?? "";
+  const sessionScope = searchParams.get("agent_session") ?? "";
+  const ruleScope = searchParams.get("rule_id") ?? "";
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Default to showing only open alerts, matching the landing-page default on every
   // mature EDR (Defender, CrowdStrike, Elastic, etc). Resolved/acknowledged alerts are
   // one click away via the Status dropdown but don't clutter the default view.
-  const [statusFilter, setStatusFilter] = useState("open");
+  // A link that names a status (empty for every status) opens on it.
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get("status") ?? "open");
   const [severityFilter, setSeverityFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
   // Resolve host_id -> enrollment hostname so the Host column reads like the host list and search: analysts recognize a hostname, not a
@@ -60,6 +74,9 @@ export function AlertList() {
       status: statusFilter || undefined,
       severity: severityFilter || undefined,
       source: sourceFilter || undefined,
+      host_id: hostScope || undefined,
+      agent_session: sessionScope || undefined,
+      rule_id: ruleScope || undefined,
     })
       .then((result) => {
         if (!cancelled) setAlerts(result);
@@ -71,7 +88,7 @@ export function AlertList() {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [statusFilter, severityFilter, sourceFilter]);
+  }, [statusFilter, severityFilter, sourceFilter, hostScope, sessionScope, ruleScope]);
 
   const applyStatus = (prev: Alert[], alertId: number, newStatus: string): Alert[] => {
     // If the current filter no longer matches, remove the row instead of just patching it.
@@ -146,6 +163,13 @@ export function AlertList() {
   return (
     <>
       <PageHeader actions={filters} />
+      {(hostScope || sessionScope || ruleScope) && (
+        <p className="alert-list__scope">
+          {scopeText(hostNames.get(hostScope) ?? hostScope, sessionScope, ruleScope)}
+          {" "}
+          <Link to="/alerts">Show every alert</Link>
+        </p>
+      )}
       {loading && <EmptyState>Loading alerts...</EmptyState>}
       {error && !loading && <EmptyState>Error: {error}</EmptyState>}
       {!loading && !error && alerts.length === 0 && (

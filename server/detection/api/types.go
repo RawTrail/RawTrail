@@ -228,10 +228,24 @@ type AgentSessionSummary struct {
 }
 
 // AgentSessionCounts is how many retained processes one AI agent session ran and how many retained alerts (not monitor records)
-// were raised on them, by severity (issue #1422). A severity no alert carries is absent.
+// were raised on them, by severity (issue #1422) and by rule (issue #1572). A severity no alert carries is absent.
 type AgentSessionCounts struct {
 	Processes        int64
 	AlertsBySeverity map[string]int64
+	// AlertsByRule lists each rule that raised an alert in the session, rarest first, then most severe, then by rule id, so a rule
+	// that fired twice beside one that fired thousands of times is at the top.
+	AlertsByRule []AlertRuleCount
+}
+
+// AlertRuleCount is one rule's alerts in a session: how many, the rule's title, the highest severity among them, and when the first
+// and the latest were raised.
+type AlertRuleCount struct {
+	RuleID   string    `json:"rule_id"`
+	Title    string    `json:"title"`
+	Count    int64     `json:"count"`
+	Severity string    `json:"severity"`
+	FirstAt  time.Time `json:"first_at"`
+	LastAt   time.Time `json:"last_at"`
 }
 
 // AgentSessionResult is one page of the sessions list, with the cursor for the next page (absent on the last) and the number of

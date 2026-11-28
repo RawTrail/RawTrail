@@ -464,6 +464,26 @@ describe("SessionView conversation", () => {
     expect(screen.getByRole("switch", { name: "Group by prompt" })).not.toBeChecked();
   });
 
+  // spec:web-ui/the-summary-lists-a-session-s-alerts-by-rule/an-alert-opens-the-command-that-raised-it
+  it("opens a link naming a process on the one command that started it, until every command is asked for", async () => {
+    vi.spyOn(api, "listHosts").mockResolvedValue([]);
+    vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(3) }));
+    const all = sessionCommands(manyCalls(3));
+    const spy = vi.spyOn(api, "getSessionCommands").mockImplementation((_h, _s, page) => Promise.resolve(page?.process
+      ? { ...all, commands: all.commands.slice(2), total_matched: 1 }
+      : all));
+    renderAt("?view=commands&process=7");
+    expect(await screen.findByText("The command that started the alert's process.", { exact: false })).toBeVisible();
+    expect(await screen.findByText("step 2", { selector: "code" })).toBeVisible();
+    expect(screen.queryByText("step 0", { selector: "code" })).toBeNull();
+    expect(spy).toHaveBeenCalledWith("H1", SESSION, { process: 7 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show every command" }));
+    expect(await screen.findByText("step 0", { selector: "code" })).toBeVisible();
+    expect(spy).toHaveBeenLastCalledWith("H1", SESSION, expect.objectContaining({ cursor: "", q: "" }));
+    expect(screen.queryByText("The command that started the alert's process.", { exact: false })).toBeNull();
+  });
+
   it("opens a link naming a replaced view in its grouping, whatever the operator chose before", async () => {
     vi.spyOn(api, "listHosts").mockResolvedValue([]);
     vi.spyOn(api, "getSessionTree").mockResolvedValue(tree({ roots: manyCalls(2) }));

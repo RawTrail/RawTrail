@@ -142,10 +142,18 @@ func getSummary(t *testing.T, srv *httptest.Server) (int, agentSessionSummaryRes
 }
 
 // spec:server-rest-api/agent-session-summary/a-session-is-totalled
+// spec:server-rest-api/a-session-s-alerts-are-counted-by-rule/a-rule-that-fired-twice-is-listed-first
 func TestAgentSessionSummary_Totals(t *testing.T) {
 	t.Parallel()
+	raised := time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
+	byRule := []api.AlertRuleCount{
+		{RuleID: "agent_credential_read", Title: "AI agent read a credential file", Count: 1, Severity: api.SeverityCritical,
+			FirstAt: raised, LastAt: raised},
+		{RuleID: "suspicious_exec", Title: "Suspicious exec", Count: 2, Severity: api.SeverityHigh, FirstAt: raised, LastAt: raised.Add(time.Hour)},
+	}
 	totals := &fakeSessionTotals{
-		counts: api.AgentSessionCounts{Processes: 3, AlertsBySeverity: map[string]int64{api.SeverityHigh: 2, api.SeverityCritical: 1}},
+		counts: api.AgentSessionCounts{Processes: 3, AlertsBySeverity: map[string]int64{api.SeverityHigh: 2, api.SeverityCritical: 1},
+			AlertsByRule: byRule},
 		activity: visibilityapi.ActivitySummary{
 			Files: visibilityapi.FileTotals{
 				ClassTotals: visibilityapi.ClassTotals{Events: 6, Distinct: 4}, ByOperation: map[string]int64{"modify": 5, "create": 1},
@@ -183,7 +191,7 @@ func TestAgentSessionSummary_Totals(t *testing.T) {
 	assert.Equal(t, agentSessionSummaryResponse{
 		Commands:  2,
 		Processes: 3,
-		Alerts:    alertTotals{Total: 3, BySeverity: map[string]int64{api.SeverityHigh: 2, api.SeverityCritical: 1}},
+		Alerts:    alertTotals{Total: 3, BySeverity: map[string]int64{api.SeverityHigh: 2, api.SeverityCritical: 1}, ByRule: byRule},
 		ToolCalls: toolCallTotals{Total: 6, ByTool: totals.tools},
 		Activity:  totals.activity,
 		Scope:     timelineScope{Applied: true, Processes: 3},

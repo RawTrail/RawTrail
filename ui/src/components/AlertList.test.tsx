@@ -51,6 +51,24 @@ describe("AlertList source filter", () => {
     vi.spyOn(api, "listHosts").mockResolvedValue([]);
   });
 
+  // spec:web-ui/the-summary-lists-a-session-s-alerts-by-rule/the-alerts-page-takes-a-session-scope-from-its-link
+  it("scopes the list to the host, session and rule its link names, in the status it names, and offers every alert", async () => {
+    const spy = (api.listAlerts as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([makeAlert({ id: 1, title: "scoped alert" })]);
+    vi.spyOn(api, "listHosts").mockResolvedValue([{ host_id: "H1", hostname: "mac-a.local" } as HostSummary]);
+    render(
+      <MemoryRouter initialEntries={["/alerts?host_id=H1&agent_session=c1e9bc85-6b63-4a1b&status=&rule_id=suspicious_exec"]}>
+        <AlertList />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("scoped alert")).toBeVisible();
+    expect(spy).toHaveBeenCalledWith({
+      status: undefined, severity: undefined, source: undefined, host_id: "H1", agent_session: "c1e9bc85-6b63-4a1b", rule_id: "suspicious_exec",
+    });
+    expect(await screen.findByText("Showing alerts raised by suspicious_exec in session c1e9bc85 on mac-a.local.", { exact: false }))
+      .toBeVisible();
+    expect(screen.getByRole("link", { name: "Show every alert" })).toHaveAttribute("href", "/alerts");
+  });
+
   it("renders the source column with the readable label, not the wire value", async () => {
     (api.listAlerts as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
       makeAlert({ id: 1, source: "detection", title: "detection alert" }),

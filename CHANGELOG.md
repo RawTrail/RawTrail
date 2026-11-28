@@ -8,6 +8,7 @@ Notable changes to RawTrail (formerly Fleet EDR), newest first. This project fol
 
 - **The prompt search says how long ago each prompt was typed and which session it is in,** with the exact time and the full session id on hover.
 - **A session's token total no longer counts cache reads,** which re-read the whole context on every reply and made a long session's total read as wrong. The session header and the sessions list name them apart, and `tokens` on `GET /api/agent-sessions` now excludes them, with `cache_read_tokens` alongside. A session whose transcript started before the agent was installed says when activity recording began.
+- **A session's Summary lists its alerts by rule, rarest first,** so two credential reads among 1,772 alerts of another rule are on top. Each rule opens to its latest alerts, with links to the alert and to the command that raised it in the Timeline. The Alerts page takes a host, session and rule from its link.
 
 ### Fixed
 

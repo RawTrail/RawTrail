@@ -145,6 +145,44 @@ func TestAgentSessionCommands_Lists(t *testing.T) {
 	assert.Equal(t, "47abb2a1", reader.filter.SessionID, "the calls are the session's")
 }
 
+// spec:server-rest-api/a-command-can-be-read-by-a-process-it-started/an-alert-s-process-opens-the-command-that-started-it
+//
+// An alert in a session links to the command that started its process (issue #1572), wherever in the session that command is: the
+// read returns that one command whole, not a page the operator has to load more of to reach it.
+func TestAgentSessionCommands_ProcessReadsTheCommandThatStartedIt(t *testing.T) {
+	t.Parallel()
+	srv := newCommandsServer(t, fakeService{buildScopedTree: commandsTree(false)}, commandsCalls(), summarySession())
+
+	cases := []struct {
+		name    string
+		process string
+		want    string
+	}{
+		{"the command's own root", "1", "ls"},
+		{"a process the command launched, two levels down", "5", "open -a TextEdit"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			status, got := getCommands(t, srv, "?process="+tc.process)
+			require.Equal(t, http.StatusOK, status)
+			require.Len(t, got.Commands, 1)
+			assert.Equal(t, tc.want, got.Commands[0].Command)
+			assert.Equal(t, 1, got.TotalMatched)
+		})
+	}
+
+	t.Run("a process no command started is not found, and one that is not an id is refused", func(t *testing.T) {
+		t.Parallel()
+		status, _ := getCommands(t, srv, "?process=999")
+		assert.Equal(t, http.StatusNotFound, status)
+		for _, bad := range []string{"x", "0", "-3"} {
+			status, _ = getCommands(t, srv, "?process="+bad)
+			assert.Equal(t, http.StatusBadRequest, status, bad)
+		}
+	})
+}
+
 // spec:server-rest-api/agent-session-commands/commands-page-in-the-order-they-started
 func TestAgentSessionCommands_Pages(t *testing.T) {
 	t.Parallel()

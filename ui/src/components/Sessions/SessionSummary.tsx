@@ -10,9 +10,11 @@ import { altText, shareCard } from "./shareCard";
 import { shareSvg, svgDataUrl } from "./shareImage";
 import { homeUsernames } from "./shareRedact";
 import { SharePanel } from "./SharePanel";
+import { SessionAlertRules } from "./SessionAlertRules";
 
 interface SessionSummaryProps {
   readonly hostId: string;
+  readonly sessionId: string;
   // alerts are the session's, read for its views; the card says what the credential guard stopped from them.
   readonly alerts: readonly Alert[];
   // totals is the session's summary as the server counted it; undefined when it could not be read.
@@ -32,7 +34,7 @@ type HostName = { hostId: string; state: "read"; hostname: string } | { hostId: 
 // SessionSummary shows a session as the card it is shared as (issues #1429, #1430): what the agent's log reports beside what actually
 // ran, what it changed and where it reached, the programs it ran most and where it talked to. The card shown is the image shared, so
 // the two cannot differ. Beside it are the ways to share it, the session's alerts as a count with a link, and what the card leaves out.
-export function SessionSummary({ hostId, alerts, totals, agent, project, firstNs, lastNs, onAlerts }: SessionSummaryProps) {
+export function SessionSummary({ hostId, sessionId, alerts, totals, agent, project, firstNs, lastNs, onAlerts }: SessionSummaryProps) {
   const [hostRead, setHostRead] = useState<HostName | null>(null);
   useEffect(() => {
     let live = true;
@@ -83,10 +85,13 @@ export function SessionSummary({ hostId, alerts, totals, agent, project, firstNs
           {totals.alerts.total === 0
             ? <p>No alerts were raised in this session.</p>
             : (
-              <p>
-                {`${plural(totals.alerts.total, "alert was", "alerts were")} raised in this session. `}
-                <Button variant="text-link" onClick={onAlerts}>See them in the Timeline</Button>
-              </p>
+              <>
+                <p>
+                  {`${plural(totals.alerts.total, "alert was", "alerts were")} raised in this session. `}
+                  <Button variant="text-link" onClick={onAlerts}>See them in the Timeline</Button>
+                </p>
+                {totals.alerts.by_rule && <SessionAlertRules hostId={hostId} sessionId={sessionId} rules={totals.alerts.by_rule} />}
+              </>
             )}
         </section>
         {agentFiles > 0 && (

@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -207,9 +209,10 @@ type agentCommandsResponse struct {
 }
 
 // handleAgentSessionCommands serves GET /api/hosts/{host_id}/agent-sessions/{session_id}/commands: the commands a session ran, each
-// paired with the tool call the agent reported for it, a page at a time, filtered by ?q= and keyset-paged by ?cursor=. The session
-// is shaped into commands over its whole process read, so a page boundary cannot split a command or change which call pairs with it.
-// Gated on process read for the host, like the session's processes.
+// paired with the tool call the agent reported for it, a page at a time, filtered by ?q= and keyset-paged by ?cursor=. ?process=
+// reads instead the one command that started that process, whole, which is where a session's alert links to (issue #1572). The
+// session is shaped into commands over its whole process read, so a page boundary cannot split a command or change which call pairs
+// with it. Gated on process read for the host, like the session's processes.
 func (h *Handler) handleAgentSessionCommands(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	session, ok := h.sessionOfRequest(w, r)
@@ -217,9 +220,16 @@ func (h *Handler) handleAgentSessionCommands(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	q := r.URL.Query()
-	resp, err := h.sessionCommands(ctx, session, commandsRequest{
-		query: q.Get("q"), cursor: q.Get("cursor"), limit: parseSearchLimit(q), command: q.Get("command"),
-	})
+	req := commandsRequest{query: q.Get("q"), cursor: q.Get("cursor"), limit: parseSearchLimit(q), command: q.Get("command")}
+	if raw := q.Get("process"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			h.writeError(ctx, w, http.StatusBadRequest, errInvalidProcess)
+			return
+		}
+		req.process = id
+	}
+	resp, err := h.sessionCommands(ctx, session, req)
 	if err != nil {
 		if errors.Is(err, api.ErrInvalidCursor) {
 			h.writeError(ctx, w, http.StatusBadRequest, errInvalidCursor)
@@ -236,11 +246,13 @@ func (h *Handler) handleAgentSessionCommands(w http.ResponseWriter, r *http.Requ
 	h.writeJSON(w, r, resp)
 }
 
-// commandsRequest is what a commands read asks for: a page of the commands a query finds, or, with command, that one command whole.
+// commandsRequest is what a commands read asks for: a page of the commands a query finds, or, with command, that one command whole,
+// or, with process, the command that started that process, whole.
 type commandsRequest struct {
 	query, cursor string
 	limit         int
 	command       string
+	process       int64
 }
 
 // errNoSuchCommand is a request for one command the session does not hold.
@@ -286,9 +298,9 @@ func (h *Handler) sessionCommands(
 func (h *Handler) commandsPage(
 	ctx context.Context, commands []sessioncommands.Command, req commandsRequest,
 ) (sessioncommands.Page, error) {
-	if req.command != "" {
+	if req.command != "" || req.process != 0 {
 		for _, c := range commands {
-			if c.Key == req.command {
+			if c.Key == req.command || (req.process != 0 && slices.Contains(c.ProcessIDs, req.process)) {
 				return sessioncommands.Page{Commands: []sessioncommands.Command{c}, TotalMatched: 1}, nil
 			}
 		}
