@@ -8,7 +8,9 @@ import XCTest
 final class PushScopeTests: XCTestCase {
     // spec:extension-xpc-server/another-enrollment-s-policy-replaces-the-stored-one/the-order-holds-within-an-enrollment
     func testTheRuleOrdersWithinAnEnrollmentAndReplacesAcrossOne() {
-        XCTAssertTrue(PushScope.supersedes(enrollment: 2, over: 1, ahead: false), "another enrollment wins although it is not ahead")
+        XCTAssertTrue(PushScope.supersedes(enrollment: 2, over: 1, ahead: false), "a later enrollment wins although it is not ahead")
+        XCTAssertFalse(PushScope.supersedes(enrollment: 1, over: 2, ahead: true),
+                       "an earlier enrollment's copy, delayed or replayed, is refused although it is ahead")
         XCTAssertTrue(PushScope.supersedes(enrollment: 2, over: nil, ahead: false), "a stamp over a document stamped by no agent wins")
         XCTAssertFalse(PushScope.supersedes(enrollment: 1, over: 1, ahead: false), "the same enrollment is ordered as before")
         XCTAssertTrue(PushScope.supersedes(enrollment: 1, over: 1, ahead: true))
@@ -30,6 +32,7 @@ final class PushScopeTests: XCTestCase {
         let sameEnrollmentOlder = try XCTUnwrap(CredentialGuardUpdate.decode(Data(
             #"{"version":0,"epoch":1,"mode":"detect","credentials":[],"enrollment":1794000000000000000}"#.utf8)))
         XCTAssertFalse(sameEnrollmentOlder.supersedes(old), "within one enrollment an older policy is still turned away")
+        XCTAssertFalse(old.supersedes(fresh), "the old server's policy, delivered late, does not roll the new one back")
     }
 
     // spec:extension-xpc-server/another-enrollment-s-policy-replaces-the-stored-one/a-new-server-s-default-replaces-an-old-change

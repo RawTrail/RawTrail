@@ -21,14 +21,21 @@ struct PushOrder: Comparable, Sendable {
 ///
 /// PushOrder orders only the documents one server's database issues. A Mac that moves to another server, or whose server's database
 /// is replaced, would otherwise keep the old document whenever its epoch is ahead, which an operator's change on the old server always
-/// is over the new server's untouched default. So a document from another enrollment replaces the stored one whatever its order. One
-/// that names no enrollment, from an agent older than the stamp, is ordered as before.
+/// is over the new server's untouched default. So a document from a later enrollment replaces the stored one whatever its order, and
+/// one from an earlier enrollment, a copy delayed or replayed from before the Mac enrolled again, is refused whatever its order, so it
+/// cannot roll the new server's policy back. Enrollment times only move forward: each enrollment is stamped with the server's time
+/// when it happened, so moving back to a previous server enrolls again, later. One that names no enrollment, from an agent older than
+/// the stamp, is ordered as before, and so is any document over one that names none.
 enum PushScope {
     /// supersedes reports whether a document stamped with `enrollment` replaces one stamped with `current`, given whether it is
     /// ahead of it in PushOrder.
     static func supersedes(enrollment: Int64?, over current: Int64?, ahead: Bool) -> Bool {
-        if let enrollment, enrollment != current {
-            return true
+        guard let enrollment, let current else {
+            // A first stamp over an unstamped document comes from the agent's current enrollment; it wins as a later one does.
+            return enrollment != nil || ahead
+        }
+        if enrollment != current {
+            return enrollment > current
         }
         return ahead
     }

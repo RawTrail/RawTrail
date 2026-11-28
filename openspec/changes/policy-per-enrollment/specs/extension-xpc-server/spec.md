@@ -2,7 +2,7 @@
 
 ### Requirement: Another enrollment's policy replaces the stored one
 
-The security extension SHALL order a pushed application control snapshot, watched-path set or credential guard policy by epoch and version only against one stamped with the same enrollment. A document stamped with another enrollment SHALL replace the stored one whatever its order. A document with no stamp SHALL be ordered as before.
+The security extension SHALL order a pushed application control snapshot, watched-path set or credential guard policy by epoch and version only against one stamped with the same enrollment. A document stamped with a later enrollment SHALL replace the stored one whatever its order, and one stamped with an earlier enrollment SHALL be refused whatever its order. A document with no stamp SHALL be ordered as before.
 
 #### Scenario: The order holds within an enrollment
 
@@ -15,3 +15,4 @@ The security extension SHALL order a pushed application control snapshot, watche
 - **GIVEN** a Mac holding a protect credential guard policy, a watched-path set and an application control snapshot from its old server, each changed by an operator there
 - **WHEN** it enrolls with another server, whose policies are untouched defaults with lower epochs and versions
 - **THEN** each of the new server's documents replaces the old server's, so the Mac enforces what the new server's console shows
+- **AND** a copy of the old server's policy delivered late, from the earlier enrollment, does not replace the new server's
