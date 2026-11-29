@@ -44,6 +44,13 @@
   justify-content: flex-end;
 }
 
+// A row's actions (Edit, Remove) sit apart, as in application control and service accounts.
+.detection-config__row-actions {
+  display: flex;
+  gap: $pad-medium;
+  align-items: center;
+}
+
 .detection-config__rule-id {
   font-size: $xxx-small;
   color: $ui-black-50;

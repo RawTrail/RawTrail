@@ -131,10 +131,7 @@ function insertAt(list: readonly ProtectedCredential[], index: number, c: Protec
 }
 
 function samePolicy(mode: CredentialGuardMode, credentials: readonly ProtectedCredential[], stored: CredentialGuardPolicy): boolean {
-  return (
-    mode === stored.mode &&
-    JSON.stringify(credentials.map(credentialKey)) === JSON.stringify(stored.credentials.map(credentialKey))
-  );
+  return mode === stored.mode && JSON.stringify(credentials.map(credentialKey)) === JSON.stringify(stored.credentials.map(credentialKey));
 }
 
 // CredentialGuard edits the credential guard policy (issue #1432): whether every host's extension reports, refuses or ignores an AI
@@ -166,11 +163,7 @@ export function CredentialGuard({ canWrite }: { readonly canWrite: boolean }) {
   // The form holds work while a credential is out of the list for editing, whatever its fields now say, or while any field differs
   // from an empty form. Saving waits until that work is added back or cancelled, so a save never drops a credential being edited.
   const formTouched =
-    editing !== null ||
-    form.path !== "" ||
-    form.owners !== "" ||
-    form.kind !== EMPTY_FORM.kind ||
-    form.match !== EMPTY_FORM.match;
+    editing !== null || form.path !== "" || form.owners !== "" || form.kind !== EMPTY_FORM.kind || form.match !== EMPTY_FORM.match;
   const unsaved: CredentialGuardUnsaved | null =
     stored !== null && (!samePolicy(mode, draft, stored) || formTouched)
       ? { mode, credentials: draft, baseVersion: restoredVersion ?? stored.version, form, editing }
@@ -278,12 +271,12 @@ export function CredentialGuard({ canWrite }: { readonly canWrite: boolean }) {
       <ReauthModal {...reauthModal} />
       {draftRestored && <ReauthDraftNotice setChanged={restoredVersion !== null && restoredVersion !== stored.version} />}
       <p className="detection-config__note">
-        Each host&apos;s security extension watches these credential files in every user&apos;s home folder. When a process in an AI
-        coding agent&apos;s session opens one, and it is not one of the tools allowed to read that file, detect mode reports it and
-        protect mode refuses it. Reads outside an agent session are never refused. A tool is allowed by its signature: an Apple tool by
-        its identifier (<code>com.apple.ssh</code>), every tool a developer team signs by the team identifier (<code>94KV3E626L</code>),
-        or one of the team&apos;s tools as <code>TEAMID:identifier</code>. Write <code>apple:identifier</code> for an Apple tool
-        whose identifier looks like a team&apos;s.
+        Each host&apos;s security extension watches these credential files in every user&apos;s home folder. When a process in an AI coding
+        agent&apos;s session opens one, and it is not one of the tools allowed to read that file, detect mode reports it and protect mode
+        refuses it. Reads outside an agent session are never refused. A tool is allowed by its signature: an Apple tool by its identifier (
+        <code>com.apple.ssh</code>), every tool a developer team signs by the team identifier (<code>94KV3E626L</code>), or one of the
+        team&apos;s tools as <code>TEAMID:identifier</code>. Write <code>apple:identifier</code> for an Apple tool whose identifier looks
+        like a team&apos;s.
       </p>
 
       <div className="detection-config__form">
@@ -345,28 +338,30 @@ export function CredentialGuard({ canWrite }: { readonly canWrite: boolean }) {
                 </td>
                 {canWrite && (
                   <td>
-                    <Button
-                      variant="text-link"
-                      aria-label={`Edit ~/${c.path}`}
-                      disabled={saving || formTouched}
-                      onClick={() => {
-                        setForm({ kind: c.kind, path: c.path, match: c.match, owners: formatOwners(c.owners) });
-                        setEditing({ credential: c, index: i });
-                        editDraft(draft.filter((_, j) => j !== i));
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="text-link"
-                      aria-label={`Remove ~/${c.path}`}
-                      disabled={saving}
-                      onClick={() => {
-                        editDraft(draft.filter((_, j) => j !== i));
-                      }}
-                    >
-                      Remove
-                    </Button>
+                    <div className="detection-config__row-actions">
+                      <Button
+                        variant="text-link"
+                        aria-label={`Edit ~/${c.path}`}
+                        disabled={saving || formTouched}
+                        onClick={() => {
+                          setForm({ kind: c.kind, path: c.path, match: c.match, owners: formatOwners(c.owners) });
+                          setEditing({ credential: c, index: i });
+                          editDraft(draft.filter((_, j) => j !== i));
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant="text-link"
+                        aria-label={`Remove ~/${c.path}`}
+                        disabled={saving}
+                        onClick={() => {
+                          editDraft(draft.filter((_, j) => j !== i));
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   </td>
                 )}
               </tr>
