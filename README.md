@@ -58,6 +58,7 @@ What it records, what it costs and how to remove it: [docs/watch-your-agent.md](
 Look before installing anything. The demo runs the server, UI and detection pipeline in Docker with data captured on real Macs. It shows recorded activity, not live capture.
 
 ```sh
+git clone https://github.com/rawtrail/rawtrail.git && cd rawtrail
 docker compose -f docker-compose.demo.yml up
 ```
 
@@ -199,3 +200,7 @@ task --list         # the Taskfile is the source of truth for all commands
 ## License
 
 [MIT](LICENSE)
+
+## Contact
+
+Using it at work? Email hello@rawtrail.io.
