@@ -1347,13 +1347,13 @@ A page of a session's commands SHALL list a command of more than 100 processes i
 
 ### Requirement: Sessions list token total
 
-`GET /api/agent-sessions` SHALL give each row the input, cache-write, cache-read and output tokens of the session's messages, counted as the session summary's `usage` counts them, and SHALL leave the total out for a session that sent no usage. When the event archive cannot be read, or does not answer within a few seconds, the list SHALL still be served, without the totals.
+`GET /api/agent-sessions` SHALL give each row the input, cache-write and output tokens of the session's messages as `tokens`, and their cache-read tokens apart as `cache_read_tokens`, counted as the session summary's `usage` counts them, and SHALL leave both out for a session that sent no usage. When the event archive cannot be read, or does not answer within a few seconds, the list SHALL still be served, without them.
 
 #### Scenario: A session's total agrees with its header
 
 - **GIVEN** sessions on two hosts whose messages include re-sent messages, copies a fork made of another session's, and lines naming a session that does not hold them
 - **WHEN** the tokens of a page of sessions are read
-- **THEN** each session's total equals the sum of its summary's usage by model, and a session with no messages has none
+- **THEN** each session's tokens equal its summary's input, cache-write and output tokens, its cache reads its summary's cache reads, and a session with no messages has neither
 
 #### Scenario: Each session is listed with its tokens
 
@@ -1361,6 +1361,12 @@ A page of a session's commands SHALL list a command of more than 100 processes i
 - **WHEN** the sessions list is read
 - **THEN** the first carries its tokens and the second none
 - **AND** when the event archive fails, or stalls, both are listed without tokens, well inside the server's write timeout
+
+#### Scenario: Cache reads are listed apart from the total
+
+- **GIVEN** a session one of whose messages read 5,000 tokens from the prompt cache, most of what its messages read
+- **WHEN** the sessions list is read
+- **THEN** its `tokens` count only its input, cache-write and output tokens, and its `cache_read_tokens` the 5,000
 
 ### Requirement: Tied calls label no more commands than they hold
 
@@ -1520,3 +1526,25 @@ Each server replica SHALL keep the session touches of an AI agent process genera
 - **WHEN** an operator opens its Activity tab, which reads the totals and each class's first page
 - **THEN** a replica that serves those reads looks up the agent's session touches once for them
 - **AND** a lookup that failed is made again by the next read
+
+### Requirement: A session's alerts are counted by rule
+
+The agent session summary SHALL count the session's alerts, not monitor records, by rule as `alerts.by_rule`: each rule's count, title, highest severity, and the times of its first and latest alert, rarest rule first, then most severe. The counts SHALL be the server's, not bounded by how many alerts a client reads.
+
+#### Scenario: A rule that fired twice is listed first
+
+- **GIVEN** a session with six high `suspicious_exec` alerts and two `agent_credential_read` alerts, one medium and one critical
+- **WHEN** its summary is read
+- **THEN** `by_rule` lists `agent_credential_read` first with a count of 2 and severity critical, then `suspicious_exec` with 6
+- **AND** each rule's first time is no later than its latest
+
+### Requirement: A command can be read by a process it started
+
+`GET /api/hosts/{host_id}/agent-sessions/{session_id}/commands?process=<id>` SHALL return the one command of the session that started that process, whole. It SHALL answer 404 when no command of the session did, and 400 for an id that is not a positive integer.
+
+#### Scenario: An alert's process opens the command that started it
+
+- **GIVEN** a session whose second command launched an app two levels below its root
+- **WHEN** its commands are read with the app's process
+- **THEN** the second command alone is returned, whole, with a total of 1
+- **AND** a process no command started is not found, and an id of `x`, `0` or `-3` is refused

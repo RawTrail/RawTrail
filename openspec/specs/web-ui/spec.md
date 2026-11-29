@@ -1815,7 +1815,7 @@ The session view SHALL read a tool call's command from its wrapper shell as the 
 
 ### Requirement: Agent prompt search
 
-The Agent sessions page SHALL offer an operator holding `agent_prompt.read` a search of the prompts typed across every agent session, over the last day, week or 30 days, listing each prompt newest first with its time, host and the text around its match marked, a page at a time in the window first searched, each linking to its session opened on its Timeline grouped by prompt. It SHALL not be offered without `agent_prompt.read`.
+The Agent sessions page SHALL offer an operator holding `agent_prompt.read` a search of the prompts typed across every agent session, over the last day, week or 30 days, listing each prompt newest first with how long ago it was typed, its host, its session and the text around its match marked, a page at a time in the window first searched, each linking to its session opened on its Timeline grouped by prompt. It SHALL not be offered without `agent_prompt.read`.
 
 #### Scenario: An operator finds a prompt across sessions
 
@@ -1829,6 +1829,13 @@ The Agent sessions page SHALL offer an operator holding `agent_prompt.read` a se
 - **GIVEN** an operator holding process read but not `agent_prompt.read`
 - **WHEN** they open the Agent sessions page
 - **THEN** no prompt search is offered, and one is once they hold `agent_prompt.read`
+
+#### Scenario: Each prompt says when it was typed and which session it is in
+
+- **GIVEN** a search that finds two prompts from one session and one from another
+- **WHEN** the results are listed
+- **THEN** each prompt's time reads as an age ("6m ago"), with the exact time on hover
+- **AND** each names its session by the first 8 characters of its id, as the sessions list does, with the full id on hover and a link to the session, so the two prompts from one session show the same id
 
 ### Requirement: Agent session conversation view
 
@@ -1849,13 +1856,27 @@ The agent session view's Timeline, grouped by prompt, SHALL list the session's t
 
 ### Requirement: Agent session header usage
 
-The agent session header SHALL say what the session's messages used, from its totals: the models, the tokens, and each permission mode the agent ran in with how many replies and over how long. Bypass permissions SHALL be flagged. A session that recorded no message's usage SHALL show no usage line.
+The agent session header SHALL say what the session's messages used, from its totals: the models, the tokens with cache reads apart, and each permission mode the agent ran in with how many replies and over how long. Bypass permissions SHALL be flagged. A session that recorded no message's usage SHALL show no usage line. A session whose transcript starts well before its first process SHALL say when each began.
 
 #### Scenario: The header says what the session's messages used
 
 - **GIVEN** a session whose messages ran on one model, partly in bypass permissions mode
 - **WHEN** the operator opens it
 - **THEN** the header names the model, its tokens, and each mode with its replies and span, bypass permissions flagged
+
+#### Scenario: Cache reads are shown apart from the tokens
+
+- **GIVEN** a session whose messages read 48,000 tokens from the prompt cache and used 2,040 others
+- **WHEN** the operator opens it
+- **THEN** the header's total reads 2k tokens, split into input, cache write and output
+- **AND** the 48k cache reads are named on their own as the context re-read on each reply, not counted in the total
+
+#### Scenario: A transcript older than the agent says when recording began
+
+- **GIVEN** a session whose transcript records messages eleven days before its first recorded process, as when the agent was installed while the session was running
+- **WHEN** the operator opens it
+- **THEN** the header says activity was recorded since its first process and prompts and usage since its transcript's first message
+- **AND** a session whose first prompt came a few minutes before its first process says nothing of the kind
 
 ### Requirement: The session view searches its processes and activity on the server
 
@@ -2239,13 +2260,19 @@ The Agent sessions page SHALL badge the row of each session that ran with permis
 
 ### Requirement: Sessions list tokens
 
-The Agent sessions page SHALL list each session's tokens compactly, with the exact count in the cell's title, and leave the cell empty when the server gives none.
+The Agent sessions page SHALL list each session's input, cache-write and output tokens compactly, with the exact count in the cell's title, its cache reads named apart there, and leave the cell empty when the server gives none.
 
 #### Scenario: A session lists its tokens
 
 - **GIVEN** a session that used 1,234,567 tokens
 - **WHEN** the operator opens the Agent sessions page
 - **THEN** its Tokens cell reads 1.2M, and its title gives the exact count
+
+#### Scenario: Cache reads are named apart on hover
+
+- **GIVEN** a session that used 2,000,000 tokens and read 1,212,000,000 more from the prompt cache
+- **WHEN** the operator opens the Agent sessions page
+- **THEN** its Tokens cell reads 2M, and its title gives the 2,000,000 tokens plus the 1,212,000,000 cache reads, named as the context re-read on each reply
 
 ### Requirement: Data collection settings show the store size
 
@@ -2433,3 +2460,62 @@ When the Mac's agent reports that its network extension needs a restart to finis
 - **GIVEN** a Mac whose agent reports the network extension `reboot_required`
 - **WHEN** the person opens the checklist
 - **THEN** network filtering is shown red, saying to restart this Mac because an upgrade on some Macs needs a restart before network events resume, and it turns done once the extension reconnects after the restart and filtering is capturing
+
+### Requirement: A laptop install signs in with the owner's passkey
+
+On a laptop install, the login page SHALL offer one sign-in button, "Sign in with Touch ID", which signs the owner in with their passkey alone, and SHALL NOT show the single sign-on button or the break-glass link. The email, password and passkey form SHALL stay a click away, its email filled in. On a server install, the page SHALL show single sign-on and the break-glass link as before. The page SHALL show no sign-in control until it has read the profile.
+
+#### Scenario: The laptop login page shows one passkey button
+
+- **GIVEN** a laptop install and a browser with no session
+- **WHEN** the owner opens the login page and clicks the one button, "Sign in with Touch ID"
+- **THEN** the page shows no single sign-on button and no break-glass link
+- **AND** the button runs the passkey-only ceremony for the email of the last sign-in in that browser, or with none for any passkey the browser holds for the site, and signs the owner in to the console with no email or password typed
+
+#### Scenario: The email and password form is a click away
+
+- **GIVEN** a laptop install's login page
+- **WHEN** the owner chooses "Use your email and password", or a Touch ID sign-in fails
+- **THEN** the email, password and passkey form is shown with the email filled in, `admin@rawtrail.local` when the browser remembers none, and a failure says why
+- **AND** a sign-in through it is remembered as the email the next Touch ID sign-in uses
+
+#### Scenario: The server login page is unchanged
+
+- **GIVEN** a server install and a browser with no session
+- **WHEN** the operator opens the login page
+- **THEN** it shows the "Continue with single sign-on" button and the "Break-glass login" link, and no passkey form
+
+### Requirement: The host detail shows the events the agent dropped
+
+The host detail's health conditions SHALL show an agent's `event_capture` component as "Event capture", with its status and message, so an operator sees that a host lost telemetry and how much.
+
+#### Scenario: Dropped events are shown with their count
+
+- **GIVEN** a host whose agent reports `event_capture` as `degraded` because it dropped events
+- **WHEN** the operator opens the host's health details
+- **THEN** an "Event capture" condition shows the message with the number of events dropped, and the host's attention dot is amber
+
+### Requirement: The Summary lists a session's alerts by rule
+
+The session Summary SHALL list the session's alerts by rule from the server's counts, rarest first, each with its count, highest severity and span, opening to its latest alerts, each linking to the alert and to the command that raised it in the Timeline. The Alerts page SHALL take a host, session and rule scope from its link.
+
+#### Scenario: A session's alerts are listed by rule
+
+- **GIVEN** a session with 1,772 alerts of one rule and 2 critical alerts of another
+- **WHEN** the operator opens its Summary
+- **THEN** the rule with 2 alerts is listed first, with its count and a critical badge, without scrolling or loading more
+- **AND** the other rule is listed after it with 1,772
+
+#### Scenario: An alert opens the command that raised it
+
+- **GIVEN** a rule's row in the Summary
+- **WHEN** the operator opens it
+- **THEN** its latest alerts are listed, each linking to its alert and to the Timeline opened on the command that started its process
+- **AND** the Timeline opened that way lists that one command, wherever it is in the session, until the operator asks for every command
+- **AND** a rule with more alerts than are listed links to all of them in the Alerts page
+
+#### Scenario: The Alerts page takes a session scope from its link
+
+- **GIVEN** a link to the Alerts page naming a host, a session, a rule and every status
+- **WHEN** the operator follows it
+- **THEN** the page lists only those alerts, says what it is scoped to, and offers every alert

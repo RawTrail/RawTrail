@@ -126,3 +126,29 @@ The server SHALL report, at `GET /api/v1/admin/storage` with `detection_config.r
 - **GIVEN** stores taking 110 GB together
 - **WHEN** the report is read with a threshold of 100 GB, of 200 GB, or of 0
 - **THEN** it is flagged only at 100 GB
+
+### Requirement: The sign-in options report the profile
+
+The server SHALL answer `GET /api/auth/options` without a session with the deployment profile, `server` or `laptop`, and nothing else, so the login page can choose its sign-in controls before anyone has signed in.
+
+#### Scenario: The login page reads the profile before sign-in
+
+- **GIVEN** a server whose profile is unset, or `laptop`
+- **WHEN** a browser with no session reads `GET /api/auth/options`
+- **THEN** the response is 200 with `profile` `server`, or `laptop`, and no other field
+
+### Requirement: A laptop's break-glass sessions last days
+
+On a laptop install, the server SHALL default the break-glass session idle timeout to 7 days and its absolute timeout to 30 days when `EDR_BREAKGLASS_SESSION_IDLE_TIMEOUT` or `EDR_BREAKGLASS_SESSION_ABSOLUTE_TIMEOUT` is unset. A value an operator sets SHALL win, and a server install SHALL keep 15 minutes and an hour. The reauth window SHALL be unchanged.
+
+#### Scenario: A laptop's owner stays signed in
+
+- **GIVEN** a laptop install with neither break-glass session timeout set
+- **WHEN** the server loads its configuration and the owner signs in
+- **THEN** the session's idle timeout is 7 days and it expires 30 days after sign-in
+
+#### Scenario: A set lifetime and a server keep theirs
+
+- **GIVEN** a laptop install with the break-glass timeouts set to 2 hours and 12 hours, and a server install with neither set
+- **WHEN** each loads its configuration
+- **THEN** the laptop uses 2 hours and 12 hours, and the server uses 15 minutes and an hour

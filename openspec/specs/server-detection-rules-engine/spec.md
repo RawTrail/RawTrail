@@ -2967,13 +2967,13 @@ An imported Sigma rule in a file category (`file_event`, `file_rename`, `file_de
 
 ### Requirement: An AI agent reading credentials is reported
 
-The detection engine SHALL raise a high-severity `agent_credential_read` alert for each `agent_credential_would_block` report, naming the opener (the process generation the report names) and the credential in plain words, one alert per AI agent session and kind of credential; a process with no session SHALL be alerted on its own. An unnamed kind SHALL read as a credential file. The opener SHALL be excludable by path, team, signing identifier and cdhash.
+The detection engine SHALL raise a high-severity `agent_credential_read` alert for each `agent_credential_would_block` report, naming the opener and the credential in plain words, one alert per AI agent session and kind of credential. The agent's own process SHALL count in the session it leads, in the alert and in the session's views. A process in no session SHALL be alerted on its own. The opener SHALL be excludable by path, team, signing identifier and cdhash.
 
 #### Scenario: A session reading a credential is alerted once per kind
 
-- **GIVEN** a Claude Code session whose cat read two SSH private keys and whose gh read the GitHub CLI token, and the agent's own process, with no session, reading a key
+- **GIVEN** a Claude Code session whose cat read two SSH private keys and whose gh read the GitHub CLI token, the agent's own process, which leads the session, reading a key, and a process in no session reading a key
 - **WHEN** the reports are evaluated
-- **THEN** the two key reads share one alert's subject, the token read has its own, and the agent's process keeps its own
+- **THEN** the three key reads in the session share one alert's subject, the token read has its own, and the process in no session keeps its own
 - **AND** the alert says "An AI agent's /bin/cat tried to read your SSH private key", and a kind from a newer agent reads "a credential file"
 
 #### Scenario: A report is the generation it names
@@ -2982,6 +2982,20 @@ The detection engine SHALL raise a high-severity `agent_credential_read` alert f
 - **WHEN** the report is evaluated
 - **THEN** the alert is cat's, in cat's session
 - **AND** a report naming a generation not yet recorded is retried rather than resolved to another, and a session id at the marker's 256-byte limit still yields a subject the alert column holds
+
+#### Scenario: The agent's own read joins the session it leads
+
+- **GIVEN** an agent process with no session marker, whose commands record its pid as their session's agent
+- **WHEN** it reads a credential
+- **THEN** its read is grouped under the latest session first seen during the process's lifetime and at or before the read, so it becomes evidence on that session's alert
+- **AND** a session of an earlier process that had the same pid, or one first seen after the read, is not chosen
+
+#### Scenario: An alert anchored on the agent stays with its session
+
+- **GIVEN** a session's `agent_credential_read` alert whose first read was the agent's own, so the alert is anchored on the agent's process, which carries no session marker
+- **WHEN** the session's alerts are listed, or counted in its header or in the sessions list
+- **THEN** the alert is included, because it carries the session it was grouped under
+- **AND** an alert that carries the session and is also anchored on one of its processes is counted once
 
 ### Requirement: A refused credential read is alerted as stopped
 
@@ -3004,3 +3018,32 @@ When an alert or monitor record is inserted, a triggering event whose envelope a
 - **WHEN** the same finding is inserted again, a second alert cites `ev-1` and `ev-2`, and a monitor record cites `ev-1`
 - **THEN** the repeated insert and the monitor record read nothing from the archive, and the second alert reads only `ev-2`
 - **AND** the second alert and the monitor record hold `ev-1`'s envelope as the first alert captured it
+
+### Requirement: The command line ends with the last non-empty argument
+
+The system SHALL build an exec event's Sigma `CommandLine` by joining its arguments with single spaces, leaving out the empty arguments at the end of the argument vector. An exec whose arguments are all empty SHALL supply no `CommandLine`. A separator is not text the process received, so a joined trailing space must not read as an argument that ends in one.
+
+#### Scenario: A trailing empty argument adds no space
+
+- **GIVEN** an exec whose argument vector is `pidinfo --git-state /Users/me/repo 4 1 ""`
+- **WHEN** a process-creation rule reads its `CommandLine`
+- **THEN** the value is `pidinfo --git-state /Users/me/repo 4 1`, with no trailing space
+- **AND** a rule matching `CommandLine|endswith: ' '` does not match it
+
+#### Scenario: A space inside the last argument is kept
+
+- **GIVEN** an exec whose last argument is `invoice.txt` with a trailing space, followed by an empty argument
+- **WHEN** a rule matching `CommandLine|endswith: ' '` is evaluated against it
+- **THEN** it matches, because the space is in the argument
+
+#### Scenario: All-empty arguments supply no command line
+
+- **GIVEN** an exec whose only argument is empty
+- **WHEN** a rule reads its `CommandLine`
+- **THEN** the field is absent, as for an exec with no arguments
+
+#### Scenario: An empty middle argument keeps its spaces
+
+- **GIVEN** an exec whose argument vector is `tool "" -d`
+- **WHEN** a rule reads its `CommandLine`
+- **THEN** the value is `tool  -d`, with the empty argument's separators in place

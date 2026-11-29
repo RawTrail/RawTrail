@@ -84,7 +84,7 @@ The system SHALL create at most one break-glass account through a single-use boo
 
 ### Requirement: Break-glass login lives at a separate path, not on the SSO login page
 
-The system SHALL serve the ongoing break-glass login UI at `/admin/break-glass`, which MUST NOT be linked from `/login`. The break-glass login MUST require both the local password and a successful WebAuthn assertion before minting a session. When the deployment configures an IP allowlist for the break-glass path, requests originating from non-allowlisted IPs (as determined by the configured forwarded-IP header) SHALL receive `404 Not Found` so the path's existence is not acknowledged.
+The system SHALL serve the break-glass login at `/admin/break-glass`. It MUST require both the local password and a successful WebAuthn assertion before minting a session, except that a laptop install's owner MAY sign in with a passkey alone that proved user verification. When an IP allowlist is configured for the break-glass path, a request from an IP not on it SHALL receive `404 Not Found`, so the path's existence is not acknowledged.
 
 #### Scenario: Break-glass UI is reachable from an allowlisted IP
 
@@ -125,7 +125,7 @@ The system MUST rate-limit break-glass attempts with tighter caps than SSO login
 
 ### Requirement: Reauthentication is required for destructive actions
 
-The system SHALL require a fresh authentication event within the reauth window (default 30 minutes, break-glass sessions included) before authorizing a destructive action: host isolation, process kill, script run, enrollment revocation, dismissing a `critical` alert, and the deployment-wide writes to reachable addresses, rule content and detection tuning. A stale session MUST get a typed error and an audit record. A service-account token has no session and is exempt; its role alone decides.
+The system SHALL require a fresh authentication event within the reauth window (default 30 minutes, break-glass sessions included) before a destructive action: a host command, enrollment revocation, dismissing a `critical` alert, a write to reachable addresses, rule content, detection tuning or application control, or a change to users, service accounts, or the sign-in or webhook settings. A stale session MUST get a typed error and an audit record. A service-account token is exempt.
 
 #### Scenario: Fresh session executes a destructive action
 
@@ -147,6 +147,22 @@ The system SHALL require a fresh authentication event within the reauth window (
 - **WHEN** the operator changes rule content, detection tuning (exclusions, per-rule mode or watched paths) or the reachable-address set, or revokes a host's enrollment
 - **THEN** the server returns a typed `reauth_required` error and does not make the change
 - **AND** the console prompts the operator to confirm their identity and then retries the change
+
+#### Scenario: Application control needs a fresh session
+
+- **GIVEN** an admin session whose last fresh auth event is older than the reauth window
+- **WHEN** the operator creates, edits, bulk-adds or deletes an application control rule, or creates, edits or deletes a policy
+- **THEN** the server returns a typed `reauth_required` error and does not make the change, because an allow rule or a deleted block rule lifts a block on every host the policy covers
+- **AND** after the operator signs in again through the identity provider, an Add rule, Edit rule or Paste many dialog that was saving is open again with its unsaved work and a notice, and nothing was saved until they save again
+- **AND** reading application control needs no fresh session
+
+#### Scenario: Access settings changes need a fresh session
+
+- **GIVEN** an admin session whose last fresh auth event is older than the reauth window
+- **WHEN** the operator changes a user's role or status, invites a user, creates, rotates or revokes a service account, saves the sign-in settings, or creates, edits or deletes a webhook
+- **THEN** the server returns a typed `reauth_required` error and does not make the change, because each decides who can act or where alerts go
+- **AND** opening the sign-in, webhook, user and service account pages, testing the sign-in connection and sending a test webhook still work without a fresh session
+- **AND** the console asks the operator to confirm their identity, and a form being filled in is kept through an identity provider sign-in, with no secret stored in the browser
 
 ### Requirement: A user is the row, an identity is the way to authenticate
 
@@ -266,3 +282,77 @@ When the stored OIDC configuration names a groups claim, every successful OIDC s
 - **GIVEN** no groups claim is configured and an SSO operator whose role an administrator set to `senior_analyst`
 - **WHEN** the operator signs in
 - **THEN** the operator still holds `senior_analyst`
+
+### Requirement: Break-glass WebAuthn challenges are single-use
+
+The server SHALL accept each break-glass WebAuthn sign-in or reauth challenge once: finishing a ceremony SHALL record the challenge in MySQL, and a challenge already recorded SHALL be refused with 401 and the audit reason `webauthn.challenge_reused`, on every replica. A challenge with no expiry, or past it by the database's UTC clock, SHALL be refused and not recorded, and a record SHALL be deleted an hour after its challenge expired.
+
+#### Scenario: A repeated challenge is refused
+
+- **GIVEN** a passkey that reports a sign count of 0, and a challenge cookie and assertion that signed in once, by the passkey-only or the password sign-in
+- **WHEN** the same challenge is submitted again before it expires
+- **THEN** it is refused as reused, no session is minted, and a fresh challenge still signs in
+
+#### Scenario: Expired challenge records are swept
+
+- **GIVEN** recorded challenges expired two hours ago, expired a minute ago, and not yet expired
+- **WHEN** the identity cleanup runs
+- **THEN** only the record expired two hours ago is deleted: the hour's grace outlasts any consume still in flight for a challenge it judged unexpired
+
+#### Scenario: An expired or unexpiring challenge is refused
+
+- **GIVEN** a challenge with no expiry, as a cookie issued before the server enforced challenge timeouts carries, or one already past its expiry
+- **WHEN** it finishes a sign-in
+- **THEN** it is refused as expired and not recorded, so a replay that validated just before expiry cannot be recorded afresh after the sweep removed the original record
+
+### Requirement: A laptop's passkey sign-in can name no account
+
+On a laptop install, the passkey-only sign-in SHALL accept a challenge requested with no email, which names no account, and SHALL then sign in the break-glass account the passkey's user handle names, refusing a handle that names no break-glass account. The password sign-in SHALL NOT name its account by user handle. A laptop install's setup SHALL ask the authenticator for a discoverable credential, and a server install's SHALL NOT.
+
+#### Scenario: A discoverable passkey signs its owner in
+
+- **GIVEN** a laptop install whose owner registered a discoverable passkey, and a browser that knows no email
+- **WHEN** the browser requests the passkey-only challenge with no email, and returns that passkey's assertion, which verified the owner
+- **THEN** the challenge listed no credentials, named no account and required user verification
+- **AND** a session is minted for the account the user handle names, the sign count is recorded, and the audit row's method is `passkey_only`
+
+#### Scenario: A handle outside break-glass is refused
+
+- **GIVEN** a challenge that named no account
+- **WHEN** the assertion's user handle names an account outside break-glass, or no account
+- **THEN** it is refused with 401 and no session is minted, and the audit row's reason is `not_breakglass` or `user_not_found`
+
+#### Scenario: Laptop setup asks for a discoverable credential
+
+- **GIVEN** a valid setup token
+- **WHEN** setup begins on a laptop install
+- **THEN** the registration options ask for a resident key as preferred, so an authenticator that cannot store one still registers
+- **AND** on a server install they ask for none
+
+### Requirement: A laptop's owner signs in with their passkey alone
+
+On a laptop install, the server SHALL offer a passkey-only break-glass sign-in whose challenge requires user verification, and SHALL mint a session for a valid assertion that proved it, with no password, auditing the sign-in as passkey-only. It SHALL refuse a challenge that did not require user verification, and any break-glass challenge more than five minutes old. A server install SHALL NOT offer it.
+
+#### Scenario: A verified passkey signs the owner in
+
+- **GIVEN** a laptop install whose owner has a registered passkey
+- **WHEN** the owner requests the passkey-only challenge and returns an assertion that verified them
+- **THEN** the challenge required user verification, a session is minted and its cookie set with no password given, the sign count is recorded, and the audit row's method is `passkey_only`
+
+#### Scenario: An unverified passkey is refused
+
+- **GIVEN** a laptop install, and the password sign-in's challenge, which does not require user verification
+- **WHEN** an assertion against it is sent to the passkey-only sign-in
+- **THEN** it is refused with 401, no session is minted, nothing is recorded against the credential, and the audit row's reason is `webauthn.user_verification_required`
+
+#### Scenario: A server install offers no passkey-only sign-in
+
+- **GIVEN** a server install
+- **WHEN** a requester posts to the passkey-only challenge or sign-in
+- **THEN** neither route is mounted, so each is answered as any unknown path, and no challenge or session is issued
+
+#### Scenario: A challenge expires after five minutes
+
+- **GIVEN** a break-glass challenge, passkey-only or not
+- **WHEN** it is validated more than five minutes after it was issued
+- **THEN** it is refused as expired, whatever the assertion, since the challenge rides a signed cookie with no server-side row

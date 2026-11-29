@@ -13,7 +13,7 @@ The system SHALL build an exec event's Sigma `CommandLine` by joining its argume
 
 #### Scenario: A space inside the last argument is kept
 
-- **GIVEN** an exec whose last argument is `invoice.txt ` (ending in a space), followed by an empty argument
+- **GIVEN** an exec whose last argument is `invoice.txt` with a trailing space, followed by an empty argument
 - **WHEN** a rule matching `CommandLine|endswith: ' '` is evaluated against it
 - **THEN** it matches, because the space is in the argument
 
