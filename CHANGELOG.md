@@ -4,17 +4,45 @@ Notable changes to RawTrail (formerly Fleet EDR), newest first. This project fol
 
 ## [Unreleased]
 
+## [0.10.0] (2026-11-29)
+
+Sign in to a laptop install with Touch ID and stay signed in for days, see each AI agent session's alerts by rule, and keep the credential guard's policy right when a Mac moves between servers.
+
+### Upgrade notes (action required)
+
+- **Upgrade the agent and its extensions together.** A Mac that moved to another server enforces that server's policies only once both are upgraded.
+
+### Added
+
+- **Sign in to a laptop install with Touch ID.** The sign-in page shows one button that uses your passkey, with no email, password or single sign-on to type. You stay signed in for 7 days idle and 30 days at most, instead of 15 minutes.
+- **The credential guard covers the AWS CLI's SSO token and STS credential caches** (`~/.aws/sso/cache/` and `~/.aws/cli/cache/`). A new match mode covers every file directly in a directory, for caches whose file names are hashes.
+- **A session's Summary lists its alerts by rule, rarest first,** so two credential reads among 1,772 alerts of another rule are on top. Each rule opens to its latest alerts, with links to the alert and to the command that raised it in the Timeline. The Alerts page takes a host, session and rule from its link.
+- **Agent health reports dropped events.** A host whose agent dropped events reads degraded for an hour, with the count per extension on the host page.
+- **The demo shows four recorded Claude Code sessions,** two of them stopped by the credential guard.
+
 ### Changed
 
 - **Changing application control or access settings asks for a fresh sign-in,** like detection tuning. On a session past the reauth window (`EDR_REAUTH_WINDOW`, 30 minutes by default), adding, editing or deleting an application control rule or policy, changing or inviting a user, creating, rotating or revoking a service account, saving the single sign-on settings, or changing a webhook prompts for identity first. A form being filled in is kept through the sign-in, except for any secret, which is never stored in the browser. Opening those pages does not ask.
 - **The prompt search says how long ago each prompt was typed and which session it is in,** with the exact time and the full session id on hover.
-- **A session's token total no longer counts cache reads,** which re-read the whole context on every reply and made a long session's total read as wrong. The session header and the sessions list name them apart, and `tokens` on `GET /api/agent-sessions` now excludes them, with `cache_read_tokens` alongside. A session whose transcript started before the agent was installed says when activity recording began.
-- **A session's Summary lists its alerts by rule, rarest first,** so two credential reads among 1,772 alerts of another rule are on top. Each rule opens to its latest alerts, with links to the alert and to the command that raised it in the Timeline. The Alerts page takes a host, session and rule from its link.
+- **A session's token total no longer counts cache reads,** which re-read the whole context on every reply and made a long session's total read as wrong. The session header and the sessions list show them separately, and `tokens` on `GET /api/agent-sessions` now excludes them, with `cache_read_tokens` alongside. A session whose transcript started before the agent was installed says when activity recording began.
+- **One credential read alert per kind of credential per session,** including a read by the agent's own process, which used to raise a separate alert.
 
 ### Fixed
 
-- **A Mac moved to another server enforces that server's policies.** It used to keep the previous server's credential guard policy, watched paths and application control rules whenever the old ones had been changed more recently, so the console could show a mode the Mac did not enforce. Uninstalling the agent now also removes those stored policies. It takes effect once both the agent and its extensions are upgraded.
+- **A Mac moved to another server enforces that server's policies.** It used to keep the previous server's credential guard policy, watched paths and application control rules whenever the old ones had been changed more recently, so the console could show a mode the Mac did not enforce. Uninstalling the agent now also removes those stored policies.
+- **A contained Mac whose content filter is switched off or orphaned by macOS no longer reads healthy while uncontained.** Health shows the fault, and the agent turns the filter back on.
+- **The agent no longer drops a burst of events,** such as a build that starts thousands of processes in a few seconds.
+- **A Claude Code session resumed after 10 minutes idle no longer records its prompts and tool calls twice.**
+- **A slash command passed to `claude -p` is recorded as the session's prompt.**
+- **After an upgrade, the setup checklist asks to approve the network extension when it waits for approval,** not to restart the Mac.
+- **A host's event backlog no longer waits five minutes after a server restart or deploy.**
+- **A revoked host no longer counts as offline,** which held the "EDR hosts offline" alert above 100% and silenced "EDR event ingest stopped".
 - **A Mac running iTerm2 no longer raises a Space After Filename monitor record every couple of seconds.** An empty last argument no longer reads as a trailing space in a command line. On one laptop install the records reached 300,000 a week.
+
+### Known limitations
+
+- **An in-place upgrade on a Mac with a user logged in can lose network telemetry until the Mac restarts.** The agent logs the extension state when it happens (#1542).
+- **A Mac whose clock is set back between two enrollments refuses the new server's policies** until its clock passes the earlier enrollment. Uninstalling the agent clears the stored policies.
 
 ## [0.9.0] (2026-11-16)
 

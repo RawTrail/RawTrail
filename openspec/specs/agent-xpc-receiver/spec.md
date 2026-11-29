@@ -119,14 +119,15 @@ When the agent's operating context is cancelled (for example, on SIGTERM), the r
 
 ### Requirement: Distinct signal when a sysext upgrade leaves the NE registration stale
 
-When the agent cannot establish the network-extension XPC connection AND the operating system reports a previous network-extension version pending removal on reboot (a staged upgrade), the agent SHALL emit a distinct, actionable signal indicating that a reboot is required to complete the extension cutover, rather than the generic connect-failure warning. The generic warning SHALL remain for the not-yet-approved case, where no previous version is pending removal. The distinct signal SHALL be both a log line and the network extension's reported health, so an operator sees it in the console and not only in the agent log. It SHALL be emitted at most once per stale episode and SHALL reset when the connection is next established.
+When the agent cannot establish the network-extension XPC connection while a previous network-extension version is pending removal on reboot and the new version is activated and enabled, the agent SHALL signal that a reboot is required, in its log and as the extension's health, once per stale episode until the next connection. Otherwise it SHALL keep the generic connect-failure warning.
 
 #### Scenario: NE connect keeps failing while a prior version waits to uninstall on reboot
 
 - **GIVEN** a system-extension upgrade has been staged and the previous network-extension version is waiting to uninstall on reboot
+- **AND** the new network-extension version is activated and enabled
 - **AND** the agent's network-extension receiver cannot establish its XPC connection
 - **WHEN** the receiver has failed to connect past the grace threshold
-- **THEN** the agent emits the distinct reboot-required signal, in its log and as the network extension's health
+- **THEN** the agent emits the distinct reboot-required signal, in its log and as the network extension's health, so an operator sees it in the console and not only in the agent log
 - **AND** it does not repeat the signal on every subsequent failed attempt within the same episode
 
 #### Scenario: A not-yet-approved network extension keeps the generic warning
@@ -135,6 +136,20 @@ When the agent cannot establish the network-extension XPC connection AND the ope
 - **AND** the agent's network-extension receiver cannot establish its XPC connection
 - **WHEN** the receiver fails to connect
 - **THEN** the agent emits the generic connect-failure warning and not the upgrade-reboot signal
+
+#### Scenario: Awaiting approval is not a reboot
+
+- **GIVEN** previous network-extension versions waiting to uninstall on reboot, as an upgrade leaves them until the next restart
+- **AND** the new version is activated and waiting for the person to approve it
+- **WHEN** the agent checks whether a reboot finishes the upgrade
+- **THEN** it reports no reboot, so the receiver keeps the generic warning and the extension stays `never_connected`, since approving it is what connects the agent
+
+#### Scenario: Switched off is not a reboot
+
+- **GIVEN** a previous network-extension version waiting to uninstall on reboot
+- **AND** the new version is activated but switched off
+- **WHEN** the agent checks whether a reboot finishes the upgrade
+- **THEN** it reports no reboot, since a restart does not switch the extension back on
 
 ### Requirement: A credential guard push before the connection is replayed
 
@@ -176,3 +191,25 @@ The agent SHALL send the newest watched-path set that found no connection to the
 - **GIVEN** a watched-path push was replayed on a connection
 - **WHEN** the connection drops and another is published
 - **THEN** the agent does not send that push again
+
+### Requirement: A burst is written in batches
+
+The agent SHALL write the events a receiver delivers to its queue in batches: one transaction for the events waiting together in the receiver's channel, up to a bound, written once the channel is empty. A batch SHALL be durable when its write returns and SHALL fail whole on a storage error. Network and DNS events keep the coalescer's own flush. What was gathered SHALL be written when the connection ends or the agent stops, before the queue closes.
+
+#### Scenario: A burst of events is written in batches
+
+- **GIVEN** a burst of process activity that leaves more events waiting in the receiver's channel than the bound
+- **WHEN** the agent takes them
+- **THEN** it writes them in batches of at most the bound, the last as soon as the channel is empty, each in one transaction and in the order delivered, while network and DNS events among them are buffered and merged by the coalescer and written at its flush, as before
+- **AND** on edr-dev a storm of 288,000 events in 24 seconds was written with no event dropped, where per-event commits had dropped about 120,000 of 144,000 in 11 seconds
+
+### Requirement: The reboot hint carries the host's extension state
+
+When the agent logs that an upgrade left the network extension's registration stale, the log line SHALL carry what the host showed at that moment: each of the product's extension versions and its state, and the launchd jobs and Mach services naming them. It SHALL be gathered once per stale episode, with the hint.
+
+#### Scenario: The reboot hint carries what the host showed
+
+- **GIVEN** a network extension the agent cannot reach after an upgrade, with a previous version pending removal and the new one enabled
+- **WHEN** the agent logs the reboot-required hint
+- **THEN** the line carries each extension version with its state and the launchd lines naming the extensions, including whether `group.io.rawtrail.networkextension` is registered
+- **AND** it is gathered once for the episode, not on every failed attempt

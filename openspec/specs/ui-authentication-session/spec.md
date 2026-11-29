@@ -212,7 +212,7 @@ The system SHALL set the session cookie with HttpOnly and SameSite=Lax so JavaSc
 
 ### Requirement: Sessions expire on idle and absolute timeouts per class
 
-The system SHALL bound every session by two timeouts: an idle timeout measured from the last activity and an absolute timeout measured from session creation. The pair is chosen by session class. Normal (SSO/OIDC) sessions use the lenient pair: idle 8 hours, absolute 24 hours. Break-glass (local-password) sessions use the strict pair: idle 15 minutes, absolute 1 hour, so a stolen recovery cookie expires before the end of an incident shift. The absolute cap SHALL be pinned at mint time (stored on the session row) so a later configuration change does not retroactively extend or shorten existing sessions. The session cookie's `Expires` and `Max-Age` attributes SHALL reflect the absolute cap so the browser stops sending the cookie once it elapses. The idle timeout SHALL slide on use: activity within the idle window extends the session, but never past the absolute cap. A request whose session has crossed either timeout MUST be treated as expired and rejected with 401; a session past its absolute cap is never extended on use.
+The system SHALL bound every session by an idle timeout from its last activity and an absolute timeout from its creation, pinned on the session row at mint, chosen by class: 8 hours and 24 hours for an SSO session, and for a break-glass session 15 minutes and 1 hour on a server install, 7 days and 30 days on a laptop. The cookie SHALL expire with the absolute cap. Activity SHALL slide the idle timeout, never past the absolute cap, and a request past either SHALL be rejected with 401.
 
 #### Scenario: Cookie carries the absolute timeout on login
 
@@ -246,6 +246,7 @@ The system SHALL bound every session by two timeouts: an idle timeout measured f
 - **GIVEN** a session minted through the break-glass surface (`auth_method='local_password'`)
 - **WHEN** its idle gate is evaluated
 - **THEN** the strict break-glass pair applies (15-minute idle, 1-hour absolute), not the normal pair
+- **AND** on a laptop install, where break-glass is the owner's only sign-in, the pair is 7 days idle and 30 days absolute
 
 ### Requirement: The session probe names the operator's roles
 

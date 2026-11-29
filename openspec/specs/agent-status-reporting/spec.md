@@ -494,3 +494,55 @@ While the host is network contained, its content filter is what isolates it. So 
 - **GIVEN** a contained host whose DNS proxy stays stopped through every remediation in the budget
 - **WHEN** the budget is spent
 - **THEN** the agent stops remediating the DNS proxy, as on a host that is not contained
+
+### Requirement: A contained host's filter configuration is checked
+
+While the host is network contained, the agent SHALL read the content filter's configuration through the host app's `filter-status` at least every 30 seconds, and SHALL treat a configuration that is switched off as the content filter stopped, whatever the extension reports, for health, the self-heal and the record of provider transitions. An uncontained host's configuration SHALL not be read, and a read that fails SHALL change nothing.
+
+#### Scenario: A filter orphaned with its configuration off reads stopped
+
+- **GIVEN** a contained host whose filter configuration was switched off while the filter was starting, so the extension still reports the filter running though no flows reach it
+- **WHEN** the agent reads the configuration
+- **THEN** health shows the content filter stopped and the self-heal re-enables it
+- **AND** once the configuration reads enabled again, the extension's report is read as it was sent
+
+#### Scenario: An uncontained host's configuration is not read
+
+- **GIVEN** a host that is not contained
+- **WHEN** the check comes due
+- **THEN** the host app is not run, and the extension's report is read as it was sent
+
+### Requirement: A contained host's content filter is required
+
+While the host is network contained, the agent SHALL treat a decoded provider report that does not name the content filter as the content filter stopped, for health, for the self-heal and for the record of provider transitions. A report that did not decode SHALL be left as it is, and an uncontained host's report SHALL be read as the extension sent it.
+
+#### Scenario: A contained host whose filter never starts reads unhealthy
+
+- **GIVEN** a contained host whose content filter's NetworkExtension configuration is switched off, so the filter never starts and the extension reports only its DNS proxy
+- **WHEN** the agent reads the report
+- **THEN** health shows the content filter stopped and the network extension unhealthy, rather than healthy
+- **AND** the self-heal re-enables the filter, and a filter that was running and then went missing is recorded as a stop
+
+#### Scenario: An uncontained host's missing filter is not a fault
+
+- **GIVEN** a host that is not contained, whose extension reports only its DNS proxy
+- **WHEN** the agent reads the report
+- **THEN** no content filter is claimed and nothing is repaired, as before
+
+### Requirement: Dropped events are reported in health
+
+When an extension delivers an event the agent cannot take because its receiver channel is full, the agent SHALL count the drop against that extension and report an `event_capture` component: `degraded` with reason `events_dropped` for an hour after the last drop, then `healthy` with reason `no_recent_drops`, its message giving the count per extension since the agent started and the last drop's time. It SHALL also count each drop on a metric by extension.
+
+#### Scenario: A burst the agent could not keep up with is reported
+
+- **GIVEN** an agent whose security extension delivers events faster than the agent takes them, so some are dropped
+- **WHEN** the agent reports its health
+- **THEN** the `event_capture` component is `degraded` with reason `events_dropped`, its message naming how many events each extension dropped and when the last was, and the first drop of a burst is reported without waiting for the periodic report
+- **AND** each drop is counted on `edr.agent.receiver.dropped` with the extension as its `service`
+
+#### Scenario: Event capture recovers after a quiet hour
+
+- **GIVEN** an agent whose last dropped event was more than an hour ago
+- **WHEN** it reports its health
+- **THEN** the `event_capture` component is `healthy` with reason `no_recent_drops`, dated from the end of that hour, and still gives the count since the agent started
+- **AND** an agent that has dropped nothing reports no `event_capture` component at all
