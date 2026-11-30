@@ -129,6 +129,33 @@ func TestEnsure_RewritesTokenFileInCurrentFormat(t *testing.T) {
 	}
 }
 
+// A rewrite that cannot land, here because the token file's directory is read-only, must not stop the agent: the token it loaded
+// still works, and the next refresh retries the write.
+func TestEnsure_StartsWhenTheRewriteFails(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "enrolled.plist")
+	require.NoError(t, os.WriteFile(path, []byte(rcOneTokenFile), 0o600))
+	require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // the test's own temp dir, made read-only on purpose.
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // restore so t.TempDir can remove it.
+
+	tp, err := Ensure(t.Context(), Options{ServerURL: "https://edr.example", TokenFile: path, Logger: slog.Default()})
+	require.NoError(t, err)
+	assert.Equal(t, testUUID, tp.HostID())
+	raw, err := os.ReadFile(path) //nolint:gosec // the test's own temp file.
+	require.NoError(t, err)
+	assert.Equal(t, rcOneTokenFile, string(raw), "the unwritable file is left as it was")
+}
+
+func TestParseMinimalPlist_RejectsATruncatedInteger(t *testing.T) {
+	t.Parallel()
+	_, err := parseMinimalPlist([]byte(`<plist version="1.0"><dict><key>enrolled_locally_at</key><integer>1796`))
+	require.Error(t, err)
+}
+
 // plutilExtract reads one key from a property list with macOS's own parser.
 func plutilExtract(t *testing.T, plutil, key, path string) string {
 	t.Helper()

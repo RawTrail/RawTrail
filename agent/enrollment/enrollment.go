@@ -132,7 +132,7 @@ func Ensure(ctx context.Context, opts Options) (TokenProvider, error) {
 	}
 
 	// Try to load the persisted token first. Happy path on every restart.
-	if existing, err := loadPersisted(opts.TokenFile); err == nil {
+	if existing, onDisk, err := readPersisted(opts.TokenFile); err == nil {
 		// Refuse a token bound to a different server. If EDR_SERVER_URL changed, sending the old host_token to a new endpoint
 		// would leak it to whatever server answers; fail loud and make the operator delete the file (or re-enroll with the
 		// matching URL) instead.
@@ -143,9 +143,12 @@ func Ensure(ctx context.Context, opts Options) (TokenProvider, error) {
 			)
 		}
 		p.state.Store(&persistedState{p: existing, refreshAt: computeRefreshAt(time.Now(), existing.ExpiresAt)})
-		if err := rewriteInCurrentFormat(opts.TokenFile, existing); err != nil {
-			// The loaded token still works; only macOS tools reading the file are affected until the next refresh rewrites it.
-			opts.Logger.WarnContext(ctx, "rewrite token file in the current format", "edr.token_file", opts.TokenFile, "err", err)
+		// A file from v0.10.0-rc.1 holds dates with nanoseconds, which plutil rejects; rewrite it now rather than at the next refresh.
+		if !bytes.Equal(onDisk, marshalMinimalPlist(existing)) {
+			if err := writePersisted(opts.TokenFile, existing); err != nil {
+				// The loaded token still works; only macOS tools reading the file are affected until the next refresh rewrites it.
+				opts.Logger.WarnContext(ctx, "rewrite token file in the current format", "edr.token_file", opts.TokenFile, "err", err)
+			}
 		}
 		opts.Logger.InfoContext(ctx, "loaded persisted token",
 			logAttrHostID, existing.HostID, "edr.token_file", opts.TokenFile)
@@ -517,40 +520,33 @@ func BuildTLSConfig(allowInsecure bool, serverFingerprint string, logger *slog.L
 // loadPersisted reads + validates the on-disk token. Mode must be 0600; the file must round-trip through our plist schema. Any
 // deviation is a hard error rather than silent recovery: the operator needs to either delete the file or fix its perms.
 func loadPersisted(path string) (*Persisted, error) {
+	p, _, err := readPersisted(path)
+	return p, err
+}
+
+// readPersisted is loadPersisted that also returns the file's bytes, so a caller can tell whether the file is in the current format.
+func readPersisted(path string) (*Persisted, []byte, error) {
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if mode := st.Mode().Perm(); mode != tokenFileMode {
-		return nil, fmt.Errorf("token file %q has insecure permissions %#o (want %#o)", path, mode, tokenFileMode)
+		return nil, nil, fmt.Errorf("token file %q has insecure permissions %#o (want %#o)", path, mode, tokenFileMode)
 	}
 	buf, err := os.ReadFile(path) //nolint:gosec // Path is operator-controlled via EDR_TOKEN_FILE; no user input.
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// We write plist XML via marshalMinimalPlist; parse that back here. JSON fallback is intentionally not attempted: a malformed file is
 	// an operator signal, not something to heuristically recover.
 	p, perr := parseMinimalPlist(buf)
 	if perr != nil {
-		return nil, fmt.Errorf("parse plist: %w", perr)
+		return nil, nil, fmt.Errorf("parse plist: %w", perr)
 	}
 	if p.HostID == "" || p.HostToken == "" {
-		return nil, errors.New("token file missing host_id or host_token")
+		return nil, nil, errors.New("token file missing host_id or host_token")
 	}
-	return p, nil
-}
-
-// rewriteInCurrentFormat rewrites a loaded token file whose bytes differ from what this version writes. A file from v0.10.0-rc.1 holds
-// dates with nanoseconds, which plutil rejects; without this it would stay unreadable to macOS tools until the next token refresh.
-func rewriteInCurrentFormat(path string, p *Persisted) error {
-	onDisk, err := os.ReadFile(path) //nolint:gosec // Path is operator-controlled via EDR_TOKEN_FILE; no user input.
-	if err != nil {
-		return err
-	}
-	if bytes.Equal(onDisk, marshalMinimalPlist(p)) {
-		return nil
-	}
-	return writePersisted(path, p)
+	return p, buf, nil
 }
 
 // writePersisted atomically writes the token file with mode 0600.
