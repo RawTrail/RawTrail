@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -594,7 +595,9 @@ func marshalMinimalPlist(p *Persisted) []byte {
 	writePlistDate(&buf, "enrolled_at", p.EnrolledAt)
 	writePlistDate(&buf, "expires_at", p.ExpiresAt)
 	if !p.EnrolledLocallyAt.IsZero() {
-		writePlistDate(&buf, "enrolled_locally_at", p.EnrolledLocallyAt)
+		// An integer, not a date: policies are stamped with it to the nanosecond, and a plist date that carries a fraction of a second
+		// is one macOS's own parser rejects, which leaves the file unreadable to plutil and to any script that reads host_id from it.
+		fmt.Fprintf(&buf, "  <key>enrolled_locally_at</key><integer>%d</integer>\n", p.EnrolledLocallyAt.UnixNano())
 	}
 	buf.WriteString(`</dict></plist>` + "\n")
 	return buf.Bytes()
@@ -605,8 +608,8 @@ func writePlistString(w *bytes.Buffer, k, v string) {
 }
 
 func writePlistDate(w *bytes.Buffer, k string, t time.Time) {
-	// Nanoseconds kept: the enrollment time stamps policies to the nanosecond, and a restart must read back the same value.
-	fmt.Fprintf(w, "  <key>%s</key><date>%s</date>\n", xmlEscape(k), t.UTC().Format(time.RFC3339Nano))
+	// Whole seconds: macOS's plist parser rejects a date with a fraction of a second.
+	fmt.Fprintf(w, "  <key>%s</key><date>%s</date>\n", xmlEscape(k), t.UTC().Format(time.RFC3339))
 }
 
 func xmlEscape(s string) string {
@@ -615,8 +618,8 @@ func xmlEscape(s string) string {
 	return b.String()
 }
 
-// parseMinimalPlist pulls the four keys we care about out of the XML via a tag-by-tag walk.
-// Intentionally simple: no nested dicts, no arrays, no numbers.
+// parseMinimalPlist pulls the keys we care about out of the XML via a tag-by-tag walk.
+// Intentionally simple: no nested dicts, no arrays, and the one integer is the enrollment time.
 func parseMinimalPlist(buf []byte) (*Persisted, error) {
 	dec := xml.NewDecoder(bytes.NewReader(buf))
 	p := &Persisted{}
@@ -669,6 +672,7 @@ func applyPlistElement(dec *xml.Decoder, se xml.StartElement, keyPtr *string, p 
 		if err := dec.DecodeElement(&v, &se); err != nil {
 			return err
 		}
+		// time.RFC3339 also parses a fraction of a second, so the enrollment time v0.10.0-rc.1 wrote as a date still loads.
 		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(v)); err == nil {
 			switch *keyPtr {
 			case "enrolled_at":
@@ -678,6 +682,15 @@ func applyPlistElement(dec *xml.Decoder, se xml.StartElement, keyPtr *string, p 
 			case "enrolled_locally_at":
 				p.EnrolledLocallyAt = t
 			}
+		}
+		*keyPtr = ""
+	case "integer":
+		var v string
+		if err := dec.DecodeElement(&v, &se); err != nil {
+			return err
+		}
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && *keyPtr == "enrolled_locally_at" {
+			p.EnrolledLocallyAt = time.Unix(0, n).UTC()
 		}
 		*keyPtr = ""
 	}
