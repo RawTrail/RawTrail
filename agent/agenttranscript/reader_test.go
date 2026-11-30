@@ -698,12 +698,16 @@ func caveatLine(uuid, entrypoint string) string {
 }
 
 // spec:endpoint-event-collection/agent-prompt-capture/a-slash-command-passed-on-the-command-line-is-reported
+// spec:endpoint-event-collection/agent-prompt-capture/a-slash-command-recorded-as-its-tags-with-an-sdk-turn-origin-is-reported
 //
 // A slash command passed to claude -p is recorded as Claude Code records a local command: a meta caveat, then the command as plain
 // text with neither an origin nor a prompt source. It is the person's prompt only right after its caveat, in a headless session.
+// Claude Code 2.1.302 records it instead as its tags with the turn origin sdk, and no caveat.
 func TestReader_HeadlessSlashCommandIsAPrompt(t *testing.T) {
 	t.Parallel()
 	command := `"/code-review the empty repo"`
+	commandTags := `"<command-message>code-review</command-message>\n<command-name>/code-review</command-name>\n` +
+		`<command-args>the empty repo</command-args>"`
 	for _, tc := range []struct {
 		name  string
 		lines string
@@ -726,6 +730,12 @@ func TestReader_HeadlessSlashCommandIsAPrompt(t *testing.T) {
 			caveatLine("cav-1", "sdk-cli") + strings.Replace(caveatLine("cav-foreign", "sdk-cli"),
 				`"sessionId":"47abb2a1-d231-4304-8cb1-52f4460fcd11"`, `"sessionId":"99999999-0000-4000-8000-000000000000"`, 1) +
 				headlessLine("cmd-1", `"cav-1"`, command, ""), []string{"/code-review the empty repo"}},
+		{"a command passed to claude -p as Claude Code 2.1.302 records it: its tags, with an sdk turn origin",
+			headlessLine("cmd-1", `"q-1"`, commandTags, `,"turnOrigin":"sdk"`) +
+				headlessLine("meta-1", `"cmd-1"`, `[{"type":"text","text":"Review the empty repo.\n"}]`, `,"isMeta":true`),
+			[]string{"/code-review the empty repo"}},
+		{"its tags with an sdk turn origin, written by a subagent",
+			headlessLine("cmd-1", `"q-1"`, commandTags, `,"turnOrigin":"sdk","isSidechain":true`), nil},
 		{"an interactive local command such as /clear, which records no origin",
 			caveatLine("cav-1", "cli") + strings.Replace(headlessLine("cmd-1", `"cav-1"`,
 				`"<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"`, ""),
