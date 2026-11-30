@@ -32,6 +32,7 @@ Sign in to a laptop install with Touch ID and stay signed in for days, see each 
 - **A Mac moved to another server enforces that server's policies.** It used to keep the previous server's credential guard policy, watched paths and application control rules whenever the old ones had been changed more recently, so the console could show a mode the Mac did not enforce. Uninstalling the agent now also removes those stored policies.
 - **A contained Mac whose content filter is switched off or orphaned by macOS no longer reads healthy while uncontained.** Health shows the fault, and the agent turns the filter back on.
 - **The agent no longer drops a burst of events,** such as a build that starts thousands of processes in a few seconds.
+- **The laptop install's MySQL no longer restarts when it reaches its memory limit.** Run `rawtrail-laptop install` again to apply the new settings to an existing install.
 - **A Claude Code session resumed after 10 minutes idle no longer records its prompts and tool calls twice.**
 - **A slash command passed to `claude -p` is recorded as the session's prompt.**
 - **After an upgrade, the setup checklist asks to approve the network extension when it waits for approval,** not to restart the Mac.
