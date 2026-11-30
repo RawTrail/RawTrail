@@ -143,6 +143,10 @@ func Ensure(ctx context.Context, opts Options) (TokenProvider, error) {
 			)
 		}
 		p.state.Store(&persistedState{p: existing, refreshAt: computeRefreshAt(time.Now(), existing.ExpiresAt)})
+		if err := rewriteInCurrentFormat(opts.TokenFile, existing); err != nil {
+			// The loaded token still works; only macOS tools reading the file are affected until the next refresh rewrites it.
+			opts.Logger.WarnContext(ctx, "rewrite token file in the current format", "edr.token_file", opts.TokenFile, "err", err)
+		}
 		opts.Logger.InfoContext(ctx, "loaded persisted token",
 			logAttrHostID, existing.HostID, "edr.token_file", opts.TokenFile)
 		return p, nil
@@ -534,6 +538,19 @@ func loadPersisted(path string) (*Persisted, error) {
 		return nil, errors.New("token file missing host_id or host_token")
 	}
 	return p, nil
+}
+
+// rewriteInCurrentFormat rewrites a loaded token file whose bytes differ from what this version writes. A file from v0.10.0-rc.1 holds
+// dates with nanoseconds, which plutil rejects; without this it would stay unreadable to macOS tools until the next token refresh.
+func rewriteInCurrentFormat(path string, p *Persisted) error {
+	onDisk, err := os.ReadFile(path) //nolint:gosec // Path is operator-controlled via EDR_TOKEN_FILE; no user input.
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(onDisk, marshalMinimalPlist(p)) {
+		return nil
+	}
+	return writePersisted(path, p)
 }
 
 // writePersisted atomically writes the token file with mode 0600.

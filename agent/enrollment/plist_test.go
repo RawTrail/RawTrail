@@ -1,6 +1,7 @@
 package enrollment
 
 import (
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +59,16 @@ func TestPersistedFile_ReadableByMacOS(t *testing.T) {
 func TestPersistedFile_LoadsEnrollmentTimeWrittenAsDate(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "enrolled.plist")
-	rcFile := `<?xml version="1.0" encoding="UTF-8"?>
+	require.NoError(t, os.WriteFile(path, []byte(rcOneTokenFile), 0o600))
+
+	got, err := loadPersisted(path)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1796051054602152000), got.EnrolledLocallyAt.UnixNano())
+	assert.Equal(t, testUUID, got.HostID)
+}
+
+// rcOneTokenFile is a token file as v0.10.0-rc.1 wrote it: every date with a fraction of a second, which macOS's plist parser rejects.
+const rcOneTokenFile = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>host_id</key><string>` + testUUID + `</string>
@@ -69,12 +79,54 @@ func TestPersistedFile_LoadsEnrollmentTimeWrittenAsDate(t *testing.T) {
   <key>enrolled_locally_at</key><date>2026-11-30T15:04:14.602152Z</date>
 </dict></plist>
 `
-	require.NoError(t, os.WriteFile(path, []byte(rcFile), 0o600))
 
-	got, err := loadPersisted(path)
-	require.NoError(t, err)
-	assert.Equal(t, int64(1796051054602152000), got.EnrolledLocallyAt.UnixNano())
-	assert.Equal(t, testUUID, got.HostID)
+// spec:agent-enrollment/the-token-file-is-a-property-list-macos-can-read/a-token-file-from-v0-10-0-rc-1-is-rewritten-at-startup
+//
+// An upgraded Mac must not wait for a token refresh before macOS tools can read its token file again, and a file already in the current
+// format is left as it is.
+func TestEnsure_RewritesTokenFileInCurrentFormat(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		onDisk      func(t *testing.T, path string)
+		wantRewrite bool
+	}{
+		{"rc.1 file is rewritten", func(t *testing.T, path string) {
+			t.Helper()
+			require.NoError(t, os.WriteFile(path, []byte(rcOneTokenFile), 0o600))
+		}, true},
+		{"current file is left alone", func(t *testing.T, path string) {
+			t.Helper()
+			p, err := parseMinimalPlist([]byte(rcOneTokenFile))
+			require.NoError(t, err)
+			require.NoError(t, writePersisted(path, p))
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "enrolled.plist")
+			tc.onDisk(t, path)
+			before, err := os.Stat(path)
+			require.NoError(t, err)
+
+			_, err = Ensure(t.Context(), Options{ServerURL: "https://edr.example", TokenFile: path, Logger: slog.Default()})
+			require.NoError(t, err)
+
+			after, err := os.Stat(path)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantRewrite, !os.SameFile(before, after), "a rewrite renames a fresh file into place")
+			raw, err := os.ReadFile(path) //nolint:gosec // the test's own temp file.
+			require.NoError(t, err)
+			assert.NotRegexp(t, `<date>[^<]*\.[^<]*</date>`, string(raw), "no date with a fraction of a second is left")
+			reloaded, err := loadPersisted(path)
+			require.NoError(t, err)
+			assert.Equal(t, int64(1796051054602152000), reloaded.EnrolledLocallyAt.UnixNano(), "the policy stamp survives the rewrite")
+			if plutil, lookErr := exec.LookPath("plutil"); lookErr == nil {
+				assert.Equal(t, testUUID, plutilExtract(t, plutil, "host_id", path))
+			}
+		})
+	}
 }
 
 // plutilExtract reads one key from a property list with macOS's own parser.
