@@ -163,14 +163,21 @@ func megabytes(t *testing.T, size string) int64 {
 }
 
 // spec:release-packaging/mysql-s-buffer-pool-is-sized-for-the-session-views/the-laptop-buffer-pool-fits-under-its-container-limit
+//
+// Under a load of concurrent temporary-table queries, mysqld with a 512 MB pool and the defaults was killed at its 1 GB limit; with
+// these three settings it peaked under 600 MB (#1636).
 func TestLaptopMySQLBufferPoolFitsUnderItsContainer(t *testing.T) {
 	t.Parallel()
 	mysql := readLaptopCompose(t).Services["mysql"]
 	pool, ok := commandFlag(mysql.Command, "--innodb-buffer-pool-size")
 	require.True(t, ok, "MySQL is started without a buffer pool size")
-	assert.Equal(t, "512M", pool)
-	assert.GreaterOrEqual(t, megabytes(t, mysql.MemLimit)-512*1024*1024, int64(256*1024*1024),
-		"the container limit must leave MySQL room for its own overhead above the buffer pool")
+	assert.Equal(t, "256M", pool)
+	temptable, ok := commandFlag(mysql.Command, "--temptable-max-ram")
+	require.True(t, ok, "in-memory temporary tables are uncapped, and their default cap is the whole container limit")
+	assert.Equal(t, "64M", temptable)
+	assert.Equal(t, "2", mysql.Environment["MALLOC_ARENA_MAX"], "glibc keeps one malloc arena per core, which fragment")
+	assert.GreaterOrEqual(t, megabytes(t, mysql.MemLimit)-256*1024*1024, int64(512*1024*1024),
+		"the container limit must leave MySQL room for its own memory above the buffer pool")
 }
 
 // commandFlag returns the value of a --name=value entry in a container's command.
