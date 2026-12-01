@@ -203,4 +203,4 @@ task --list         # the Taskfile is the source of truth for all commands
 
 ## Contact
 
-Using it at work? Email hello@rawtrail.io.
+Using it at work? Read the [evaluation guide](https://rawtrail.io/evaluate/?utm_source=github&utm_campaign=exp-006), then email hello@rawtrail.io.
