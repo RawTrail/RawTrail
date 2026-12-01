@@ -4,7 +4,7 @@ Notable changes to RawTrail (formerly Fleet EDR), newest first. This project fol
 
 ## [Unreleased]
 
-## [0.10.0] (2026-11-29)
+## [0.10.0] (2026-12-01)
 
 Sign in to a laptop install with Touch ID and stay signed in for days, see each AI agent session's alerts by rule, and keep the credential guard's policy right when a Mac moves between servers.
 
