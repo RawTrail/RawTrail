@@ -6,4 +6,4 @@
 ## 2. QA
 
 - [x] 2.1 Stress test in a throwaway MySQL with the laptop's limit: the old settings are killed, the new ones stay under 600 MB.
-- [ ] 2.2 A laptop stack with these settings serves a fake-agent load without a MySQL restart.
+- [x] 2.2 A laptop stack with these settings serves a fake-agent load without a MySQL restart.
