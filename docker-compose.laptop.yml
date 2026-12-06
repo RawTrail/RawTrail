@@ -3,7 +3,7 @@
 # installs the agent pointed at it.
 #
 # Sized for a laptop rather than a server: the server is published on 127.0.0.1 only and terminates TLS itself (no Caddy), ClickHouse
-# is capped near 1 GB, MySQL runs inside 1 GB with a 256 MB buffer pool, events are kept for 7 days, and no telemetry is exported.
+# is capped near 1.5 GB, MySQL runs inside 1 GB with a 256 MB buffer pool, events are kept for 7 days, and no telemetry is exported.
 
 name: rawtrail-laptop
 
@@ -42,7 +42,7 @@ services:
     restart: unless-stopped
     # The container limit sits above ClickHouse's own cap (packaging/laptop/clickhouse-laptop.xml), so a heavy query is refused by
     # ClickHouse with an error instead of the whole server being killed by the kernel.
-    mem_limit: 1280m
+    mem_limit: 1792m
     # A digest of the mounted config (packaging/laptop/clickhouse-laptop.xml), set by the installer, so a changed config recreates the
     # container: compose cannot see a change inside a mounted file.
     labels:

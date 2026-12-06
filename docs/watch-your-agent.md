@@ -15,7 +15,7 @@ RawTrail observes Claude Code sessions today.
 
 ## Install
 
-You need an Apple Silicon Mac on macOS 26 or later and a running Docker engine (Docker Desktop, OrbStack or Colima, with about 3 GB of memory for it). From a clone of the repository:
+You need an Apple Silicon Mac on macOS 26 or later and a running Docker engine (Docker Desktop, OrbStack or Colima, with about 3.5 GB of memory for it). From a clone of the repository:
 
 ```sh
 scripts/laptop/rawtrail-laptop install
@@ -33,7 +33,7 @@ Once your passkey is registered, the console opens its setup checklist, which is
 
 ## What it costs
 
-The stack keeps 7 days of events. MySQL is capped at 1,024 MB of memory and ClickHouse at 1,280 MB; the server itself has no cap. An idle stack uses about 450 MB in all.
+The stack keeps 7 days of events. MySQL is capped at 1,024 MB of memory and ClickHouse at 1,792 MB; the server itself has no cap. An idle stack uses about 450 MB in all.
 
 | Measure                                   | Value            |
 | ----------------------------------------- | ---------------- |
