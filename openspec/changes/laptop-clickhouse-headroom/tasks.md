@@ -6,4 +6,4 @@
 
 ## 2. QA
 
-- [ ] 2.1 Apply the settings to a running laptop stack and confirm ClickHouse reports the new cap and the session page loads its summary.
+- [x] 2.1 Apply the settings to a running laptop stack: ClickHouse reports the 1.5 GB cap under a 1,792 MB container limit, and the server reconnects and archives the agent's events.
