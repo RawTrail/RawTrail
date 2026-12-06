@@ -41,6 +41,7 @@ The open-source reviewer's schema drifts from the hosted product it was forked o
 
 - Every `config.*` / `pr_reviewer.*` / `github_action_config.*` key set in the workflow still exists upstream and still means what the comment says it does.
 - `config.model` and `config.fallback_models` still name models that exist and are still priced as assumed. The pin is deliberate: upstream's default is a MOVING alias, so leaving it unset locks neither a version nor a price.
+- **Bump the model when a newer one costs about the same.** Read OpenAI's [latest-model guide](https://developers.openai.com/api/docs/guides/latest-model) and [pricing page](https://developers.openai.com/api/docs/pricing). If a newer model in the same tier as `config.model` (a newer Sol after a Sol) is priced within about 10% of it, switch to it: replace every mention of the old name in the workflow, including `no_temperature_models`, `additional_reasoning_effort_models` and the comment's links. Before switching, confirm on its model page that the context window still matches `config.custom_model_max_tokens` and that it is still a reasoning model that rejects `none` effort; if either changed, the temperature and effort settings need rework, not just a rename. A higher tier at a higher price (Astra over Sol) is a deliberate cost decision for the maintainer, not part of this audit. Give the fallback the same check. After the bump merges, confirm the next review's job log shows `Generating prediction with` the new model.
 - Anything new upstream worth adopting. `service_tier` is the one to watch: it would halve token cost via flex processing, and its absence is the only reason flex is not used here.
 
 Note what this step cannot protect against. The image is pinned by digest, so upstream code reaches CI only through a commit here; the exposure is staleness, not an ungated regression. After a digest bump, confirm the first review's job log shows `Generating prediction with` the configured model.
@@ -113,6 +114,8 @@ Steps:
      configuration.toml: every config.* / pr_reviewer.* / github_action_config.* key
      still exists, config.model and config.fallback_models still name real models at
      the assumed prices, and note anything new worth adopting (service_tier especially).
+     If OpenAI lists a newer model in the same tier at about the same price, bump
+     config.model (and every other mention of the old name) to it.
      Dependabot does not bump the image digest (it skips `docker://` references); note its age and whether `config.model` still resolves on it.
   1c. Look at the two dashboard-only settings, which have no file to audit:
      Copilot review effort (policy: Lite by default, Balanced only for large or
@@ -140,6 +143,7 @@ Time budget 30 min. Stop and file an issue if you find a 1+ hour fix.
 
 - [ ] Every glob in `.coderabbit.yaml` matches ≥ 1 file in the current tree (or has been trimmed).
 - [ ] No deprecated CodeRabbit keys are used.
+- [ ] pr-agent's `config.model` is the newest model in its tier at about its price, or the PR bumps it.
 - [ ] Tools list disables still align with active CI workflows.
 - [ ] Pre-merge thresholds spot-checked against recent PR walkthroughs.
 - [ ] Multi-platform glob coverage verified.
