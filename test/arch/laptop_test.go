@@ -89,8 +89,9 @@ func TestLaptopClickHouseCapsItselfBelowItsContainer(t *testing.T) {
 		MaxServerMemoryUsage int64 `xml:"max_server_memory_usage"`
 	}
 	require.NoError(t, xml.Unmarshal([]byte(laptopClickHouseConfig(t)), &config))
-	require.Positive(t, config.MaxServerMemoryUsage)
-	assert.LessOrEqual(t, config.MaxServerMemoryUsage, int64(1_100_000_000))
+	// At 1 GB a session page's parallel reads on a host with 6 million events went past the cap and the session's summary failed.
+	assert.GreaterOrEqual(t, config.MaxServerMemoryUsage, int64(1_500_000_000))
+	assert.LessOrEqual(t, config.MaxServerMemoryUsage, int64(1_600_000_000))
 	assert.Less(t, config.MaxServerMemoryUsage, megabytes(t, clickhouse.MemLimit),
 		"the container limit must sit above ClickHouse's own cap, or the kernel kills it first")
 }
