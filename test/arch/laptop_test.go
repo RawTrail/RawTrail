@@ -89,8 +89,9 @@ func TestLaptopClickHouseCapsItselfBelowItsContainer(t *testing.T) {
 		MaxServerMemoryUsage int64 `xml:"max_server_memory_usage"`
 	}
 	require.NoError(t, xml.Unmarshal([]byte(laptopClickHouseConfig(t)), &config))
-	require.Positive(t, config.MaxServerMemoryUsage)
-	assert.LessOrEqual(t, config.MaxServerMemoryUsage, int64(1_100_000_000))
+	// At 1 GB a session page's parallel reads on a host with 6 million events went past the cap and the session's summary failed.
+	assert.GreaterOrEqual(t, config.MaxServerMemoryUsage, int64(1_500_000_000))
+	assert.LessOrEqual(t, config.MaxServerMemoryUsage, int64(1_600_000_000))
 	assert.Less(t, config.MaxServerMemoryUsage, megabytes(t, clickhouse.MemLimit),
 		"the container limit must sit above ClickHouse's own cap, or the kernel kills it first")
 }
@@ -163,14 +164,21 @@ func megabytes(t *testing.T, size string) int64 {
 }
 
 // spec:release-packaging/mysql-s-buffer-pool-is-sized-for-the-session-views/the-laptop-buffer-pool-fits-under-its-container-limit
+//
+// Under a load of concurrent temporary-table queries, mysqld with a 512 MB pool and the defaults was killed at its 1 GB limit; with
+// these three settings it peaked under 600 MB (#1636).
 func TestLaptopMySQLBufferPoolFitsUnderItsContainer(t *testing.T) {
 	t.Parallel()
 	mysql := readLaptopCompose(t).Services["mysql"]
 	pool, ok := commandFlag(mysql.Command, "--innodb-buffer-pool-size")
 	require.True(t, ok, "MySQL is started without a buffer pool size")
-	assert.Equal(t, "512M", pool)
-	assert.GreaterOrEqual(t, megabytes(t, mysql.MemLimit)-512*1024*1024, int64(256*1024*1024),
-		"the container limit must leave MySQL room for its own overhead above the buffer pool")
+	assert.Equal(t, "256M", pool)
+	temptable, ok := commandFlag(mysql.Command, "--temptable-max-ram")
+	require.True(t, ok, "in-memory temporary tables are uncapped, and their default cap is the whole container limit")
+	assert.Equal(t, "64M", temptable)
+	assert.Equal(t, "2", mysql.Environment["MALLOC_ARENA_MAX"], "glibc keeps one malloc arena per core, which fragment")
+	assert.GreaterOrEqual(t, megabytes(t, mysql.MemLimit)-256*1024*1024, int64(512*1024*1024),
+		"the container limit must leave MySQL room for its own memory above the buffer pool")
 }
 
 // commandFlag returns the value of a --name=value entry in a container's command.

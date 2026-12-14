@@ -1,7 +1,9 @@
 <!-- ClickHouse sized for the laptop stack (docker-compose.laptop.yml): one Mac's events, on a machine that has other work to do. -->
 <clickhouse>
-    <!-- About 1 GB in all. A query that would go past it fails with MEMORY_LIMIT_EXCEEDED rather than the kernel killing the server. -->
-    <max_server_memory_usage>1000000000</max_server_memory_usage>
+    <!-- About 1.5 GB in all. A query that would go past it fails with MEMORY_LIMIT_EXCEEDED rather than the kernel killing the server.
+         The cap counts every query at once plus about 280 MB ClickHouse holds idle. At 1 GB, a session page's parallel reads on a host
+         with 6 million events went past it and the session's summary failed to load. -->
+    <max_server_memory_usage>1500000000</max_server_memory_usage>
     <!-- Caches sized down from the server defaults (5 GB mark cache, 8 GB uncompressed cache) to fit inside that cap. -->
     <mark_cache_size>134217728</mark_cache_size>
     <uncompressed_cache_size>67108864</uncompressed_cache_size>

@@ -780,7 +780,7 @@ Unless prompt capture is off, the agent SHALL report each prompt a person typed 
 
 #### Scenario: Only what a person typed is a prompt
 
-- **GIVEN** a transcript holding a skill's instructions the agent wrote, a background task's notification, a compacted history, a subagent's instructions, a tool's result, and a turn that records neither an origin nor a prompt source, outside a slash command passed on the command line
+- **GIVEN** a transcript holding a skill's instructions the agent wrote, a background task's notification, a compacted history, a subagent's instructions, a tool's result, and a turn that records neither an origin, a prompt source nor an `sdk` turn origin, outside a slash command passed on the command line
 - **WHEN** the agent reads it
 - **THEN** none of them is reported as a prompt
 
@@ -803,6 +803,13 @@ Unless prompt capture is off, the agent SHALL report each prompt a person typed 
 - **WHEN** the agent reads the transcript
 - **THEN** an `agent_prompt` event carries the command as `/name args`, with its turn and `sdk` as its source
 - **AND** the same text not following that caveat, a line the agent wrote, or an interactive local command such as `/clear` is not reported
+
+#### Scenario: A slash command recorded as its tags with an sdk turn origin is reported
+
+- **GIVEN** a person runs `claude -p` with a slash command, which Claude Code 2.1.302 records as the command's tags with no origin, no prompt source and the turn origin `sdk`
+- **WHEN** the agent reads the transcript
+- **THEN** an `agent_prompt` event carries the command as `/name args`, with `sdk` as its source
+- **AND** the instructions the command expands to, which Claude Code records as a meta entry, are not reported
 
 ### Requirement: Dropped file activity is reported
 

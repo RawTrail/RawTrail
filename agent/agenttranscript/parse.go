@@ -187,6 +187,9 @@ type transcriptLine struct {
 		Kind string `json:"kind"`
 	} `json:"origin"`
 	PromptSource string `json:"promptSource"`
+	// TurnOrigin is "sdk" on the prompt of a claude -p session. Claude Code 2.1.302 records a slash command passed that way as its tags
+	// with this and no prompt source, where a plain prompt carries both.
+	TurnOrigin string `json:"turnOrigin"`
 	// PermissionMode is the permission mode a user entry, or a permission-mode entry, records as in force from then on.
 	PermissionMode string `json:"permissionMode"`
 	Message        struct {
@@ -379,11 +382,13 @@ func parseCalls(line transcriptLine) ([]ToolCall, error) {
 }
 
 // parsePrompt reads the prompt of a user turn a person gave the agent: typed (its origin is human), or passed on the command line with
-// claude -p, which records no origin and the prompt source "sdk"; not one the agent wrote itself; and its content the text as given.
+// claude -p, which records no origin and the prompt source or turn origin "sdk"; not one the agent wrote itself; and its content the
+// text as given.
 // A tool's result, the agent's own notifications, a compacted history, a subagent's instructions (a sidechain, which the agent writes)
 // and a turn recording neither origin nor source, as an older agent's and a /clear do, are not prompts.
 func parsePrompt(line transcriptLine) (*Prompt, error) {
-	given := line.Origin.Kind == "human" || line.Origin.Kind == "" && line.PromptSource == sdkPromptSource
+	fromCommandLine := line.PromptSource == sdkPromptSource || line.TurnOrigin == sdkPromptSource
+	given := line.Origin.Kind == "human" || line.Origin.Kind == "" && fromCommandLine
 	if !given || line.IsMeta || line.IsSidechain || line.IsCompactSummary || len(line.Message.Content) == 0 || line.Message.Content[0] != '"' {
 		return nil, nil
 	}
@@ -391,7 +396,11 @@ func parsePrompt(line transcriptLine) (*Prompt, error) {
 	if err := json.Unmarshal(line.Message.Content, &typed); err != nil {
 		return nil, errUnreadable
 	}
-	return newPrompt(line, slashCommand(typed), len(typed), line.PromptSource)
+	source := line.PromptSource
+	if source == "" && line.TurnOrigin == sdkPromptSource {
+		source = sdkPromptSource
+	}
+	return newPrompt(line, slashCommand(typed), len(typed), source)
 }
 
 // newPrompt is the prompt of a user entry, given its text as read and its length as given.
