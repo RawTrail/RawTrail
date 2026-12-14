@@ -26,14 +26,16 @@ api() {
 	curl -fsS -H "SIGNOZ-API-KEY: ${SIGNOZ_API_KEY}" -H 'Content-Type: application/json' "$@"
 }
 
-# The rules list is paginated, so read every page: a rule left unread would be created a second time instead of updated.
+# The rules list is paginated, so read every page: a rule left unread would be created a second time instead of updated. Pages go
+# to jq on stdin, not as an argument, because a large page can exceed the per-argument size limit; only names and IDs are kept.
 existing='[]'
 offset=0
 while :; do
 	page="$(api "${SIGNOZ_URL}/api/v3/rules?limit=100&offset=${offset}")"
-	existing="$(jq -c --argjson page "$page" '. + $page.data.rules' <<<"$existing")"
-	offset=$((offset + $(jq '.data.rules | length' <<<"$page")))
-	if [ "$offset" -ge "$(jq '.data.total' <<<"$page")" ] || [ "$(jq '.data.rules | length' <<<"$page")" -eq 0 ]; then
+	count="$(jq '.data.rules | length' <<<"$page")"
+	existing="$(jq -cs '.[0] + [.[1].data.rules[] | {id, alert}]' <<<"${existing}${page}")"
+	offset=$((offset + count))
+	if [ "$count" -eq 0 ] || [ "$offset" -ge "$(jq '.data.total' <<<"$page")" ]; then
 		break
 	fi
 done
