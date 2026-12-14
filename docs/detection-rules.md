@@ -744,7 +744,7 @@ Detects additions to the Emond Launch Daemon that adversaries may use to gain pe
 ### References
 
 - <https://github.com/redcanaryco/atomic-red-team/blob/f339e7da7d05f6057fdfcdd3742bfcf365fee2a9/atomics/T1546.014/T1546.014.md>
-- <https://posts.specterops.io/leveraging-emond-on-macos-for-persistence-a040a2785124>
+- <https://web.archive.org/web/20221206163749/https://posts.specterops.io/leveraging-emond-on-macos-for-persistence-a040a2785124?gi=f6f6733909bd>
 
 ## file_event_macos_susp_startup_item_created
 
