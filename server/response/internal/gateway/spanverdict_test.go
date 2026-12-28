@@ -198,7 +198,7 @@ func TestAnUnreadableFrameIsRecordedAsAFailedConnection(t *testing.T) {
 }
 
 // An oversized frame is rejected with ResourceExhausted, which OpenTelemetry's gRPC convention does not colour as a server error, so
-// the span stays unset. What matters is that the RPC ends with that status, which the span carries as rpc.response.status_code and the
+// the span stays unset. What matters is that the RPC ends with that status, which the span carries as rpc.status_code and the
 // client receives.
 //
 // spec:agent-control-channel/how-a-connection-ended-is-what-its-telemetry-reports/a-receive-failure-is-still-recorded-as-a-failure
@@ -224,7 +224,7 @@ func TestAnOversizedFrameEndsTheRPCWithResourceExhausted(t *testing.T) {
 		}
 		var code string
 		for _, attr := range span.Attributes() {
-			if string(attr.Key) == "rpc.response.status_code" {
+			if string(attr.Key) == "rpc.status_code" {
 				code = attr.Value.AsString()
 			}
 		}
